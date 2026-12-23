@@ -16,7 +16,7 @@ const REFRESH_S = 15;
 
 /** WhatsApp conversations seen by the Elo app, most recent first. */
 Page({
-  state: { destroyed: false, rows: [], key: "", empty: null, tick: null },
+  state: { destroyed: false, rows: [], key: null, empty: null, tick: null },
 
   build() {
     this.state.destroyed = false;
@@ -58,7 +58,7 @@ Page({
     st.rows.forEach((w) => hmUI.deleteWidget(w));
     st.rows = [];
     st.empty.setProperty(hmUI.prop.TEXT, chats.length ? "" :
-      "Nenhuma conversa ainda.\n\nAs conversas aparecem aqui quando chega uma mensagem do WhatsApp.");
+      "Você não tem novas mensagens.\n\nAs conversas aparecem aqui quando chega uma mensagem no WhatsApp.");
 
     const add = (type, o) => {
       const w = hmUI.createWidget(type, o);
