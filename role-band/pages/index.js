@@ -17,8 +17,30 @@ const MIN_GAP_MS = 350; // ignore double taps/swipes
  * Rolê: remote control for short videos playing on the phone. Swipe up for
  * the next video, down for the previous one, like the feed itself.
  */
+const HINT = "Deslize ↑ próximo · ↓ anterior";
+const DOUBLE_TAP_MS = 320;
+
+function loadMode() {
+  try {
+    return hmFS.SysProGetChars("role_mode") === "gestures" ? "gestures" : "buttons";
+  } catch (e) {
+    return "buttons";
+  }
+}
+
+function saveMode(mode) {
+  try {
+    hmFS.SysProSetChars("role_mode", mode);
+  } catch (e) {
+    // not persisted; fine
+  }
+}
+
 Page({
-  state: { destroyed: false, tick: null, app: null, info: null, flash: null, last: 0, flashUntil: 0 },
+  state: {
+    destroyed: false, tick: null, app: null, info: null, last: 0, infoUntil: 0,
+    mode: "buttons", widgets: [], tapTimer: null, creator: "",
+  },
 
   build() {
     this.state.destroyed = false;
@@ -34,32 +56,8 @@ Page({
         align_h: hmUI.align.CENTER_H, align_v: hmUI.align.CENTER_V,
         text_style: hmUI.text_style.ELLIPSIS, text: "Conectando...",
       });
-
-      const button = (y, h, text, action, accent) =>
-        hmUI.createWidget(hmUI.widget.BUTTON, {
-          x: 10, y, w: W - 20, h, radius: 14, text, text_size: 20, color: 0xffffff,
-          normal_color: accent ? ACCENT : BG, press_color: accent ? ACCENT_PRESSED : BG_PRESSED,
-          click_func: () => this.send(action),
-        });
-      button(TOP + 60, 50, "Anterior", "prev");
-      button(TOP + 118, 70, "Pausar", "pause", true);
-      button(TOP + 196, 50, "Próximo", "next");
-
-      const small = (x, w, text, action, params) =>
-        hmUI.createWidget(hmUI.widget.BUTTON, {
-          x, y: TOP + 254, w, h: 44, radius: 12, text, text_size: 20, color: 0xffffff,
-          normal_color: BG, press_color: BG_PRESSED,
-          click_func: () => this.send(action, params),
-        });
-      small(10, 50, "-", "vol", { dir: "down" });
-      small(66, 62, "Curtir", "like");
-      small(134, 50, "+", "vol", { dir: "up" });
-
-      st.flash = hmUI.createWidget(hmUI.widget.TEXT, {
-        x: 6, y: TOP + 302, w: W - 12, h: 30, color: 0x777777, text_size: 13,
-        align_h: hmUI.align.CENTER_H, align_v: hmUI.align.CENTER_V,
-        text_style: hmUI.text_style.WRAP, text: "Deslize ↑ próximo · ↓ anterior",
-      });
+      st.mode = loadMode();
+      this.draw();
 
       if (typeof hmApp.registerGestureEvent === "function") {
         hmApp.registerGestureEvent((event) => {
@@ -79,15 +77,104 @@ Page({
   },
 
   onDestroy() {
-    this.state.destroyed = true;
-    if (this.state.tick) timer.stopTimer(this.state.tick);
+    const st = this.state;
+    st.destroyed = true;
+    if (st.tick) timer.stopTimer(st.tick);
+    if (st.tapTimer) timer.stopTimer(st.tapTimer);
     if (typeof hmApp.unregisterGestureEvent === "function") hmApp.unregisterGestureEvent();
     if (typeof hmSetting !== "undefined" && hmSetting.setBrightScreenCancel) hmSetting.setBrightScreenCancel();
   },
 
+  add(type, o) {
+    const w = hmUI.createWidget(type, o);
+    this.state.widgets.push(w);
+    return w;
+  },
+
+  /** Builds the controls for the current mode, plus the switch at the bottom. */
+  draw() {
+    const st = this.state;
+    st.widgets.forEach((w) => hmUI.deleteWidget(w));
+    st.widgets = [];
+    if (st.mode === "buttons") {
+      const button = (y, h, text, action, accent) =>
+        this.add(hmUI.widget.BUTTON, {
+          x: 10, y, w: W - 20, h, radius: 14, text, text_size: 20, color: 0xffffff,
+          normal_color: accent ? ACCENT : BG, press_color: accent ? ACCENT_PRESSED : BG_PRESSED,
+          click_func: () => this.send(action),
+        });
+      button(TOP + 60, 50, "Anterior", "prev");
+      button(TOP + 118, 70, "Pausar", "pause", true);
+      button(TOP + 196, 50, "Próximo", "next");
+      const small = (x, w, text, action, params) =>
+        this.add(hmUI.widget.BUTTON, {
+          x, y: TOP + 254, w, h: 44, radius: 12, text, text_size: 20, color: 0xffffff,
+          normal_color: BG, press_color: BG_PRESSED,
+          click_func: () => this.send(action, params),
+        });
+      small(10, 50, "-", "vol", { dir: "down" });
+      small(66, 62, "Curtir", "like");
+      small(134, 50, "+", "vol", { dir: "up" });
+    } else {
+      // The whole area is a touch pad: one tap pauses, two taps like.
+      this.add(hmUI.widget.BUTTON, {
+        x: 6, y: TOP + 58, w: W - 12, h: 240, radius: 18, text: "",
+        normal_color: 0x141416, press_color: 0x2a2a2e,
+        click_func: () => this.tap(),
+      });
+      const lines = [["1 toque", "pausar"], ["2 toques", "curtir"], ["↑ deslize", "próximo"], ["↓ deslize", "anterior"]];
+      lines.forEach(([a, b], i) => {
+        const t = this.add(hmUI.widget.TEXT, {
+          x: 14, y: TOP + 82 + i * 50, w: W - 28, h: 44, color: 0x8a8a8e, text_size: 16,
+          align_h: hmUI.align.CENTER_H, align_v: hmUI.align.CENTER_V,
+          text_style: hmUI.text_style.WRAP, text: a + "\n" + b,
+        });
+        t.addEventListener(hmUI.event.CLICK_UP, () => this.tap());
+      });
+    }
+    this.add(hmUI.widget.BUTTON, {
+      x: 34, y: TOP + 304, w: W - 68, h: 30, radius: 15,
+      text: st.mode === "buttons" ? "Usar gestos" : "Usar botões", text_size: 14, color: 0xcccccc,
+      normal_color: BG, press_color: BG_PRESSED,
+      // Deleting a widget from its own click handler freezes the band: defer.
+      click_func: () => timer.createTimer(30, 0, () => this.switchMode()),
+    });
+  },
+
+  switchMode() {
+    const st = this.state;
+    if (st.destroyed) return;
+    st.mode = st.mode === "buttons" ? "gestures" : "buttons";
+    saveMode(st.mode);
+    this.draw();
+    this.say(st.mode === "buttons" ? "Modo botões" : "Modo gestos");
+  },
+
+  /** Single tap = pause, double tap = like (waits briefly for a second tap). */
+  tap() {
+    const st = this.state;
+    if (st.tapTimer) {
+      timer.stopTimer(st.tapTimer);
+      st.tapTimer = null;
+      st.last = 0;
+      this.send("like");
+      return;
+    }
+    st.tapTimer = timer.createTimer(DOUBLE_TAP_MS, 0, () => {
+      st.tapTimer = null;
+      if (!st.destroyed) this.send("pause");
+    });
+  },
+
+  /** Brief feedback in the line under the app name. */
   say(text, color) {
-    this.state.flash.setProperty(hmUI.prop.MORE, { text, color: color || 0xcccccc });
-    this.state.flashUntil = Date.now() + 2500;
+    this.state.info.setProperty(hmUI.prop.MORE, { text, color: color || 0xffffff });
+    this.state.infoUntil = Date.now() + 2500;
+  },
+
+  showInfo(text) {
+    if (Date.now() < this.state.infoUntil) return;
+    this.state.info.setProperty(hmUI.prop.MORE, { text, color: 0x999999 });
   },
 
   send(action, params) {
@@ -95,7 +182,7 @@ Page({
     const t = Date.now();
     if (t - st.last < MIN_GAP_MS) return;
     st.last = t;
-    const done = { next: "Próximo vídeo", prev: "Vídeo anterior", pause: "Pausar / continuar", like: "Curtido" };
+    const done = { next: "Próximo vídeo", prev: "Vídeo anterior", pause: "Pausar / continuar", like: "Curtido ♥" };
     pageRequest(this, messageBuilder, action.toUpperCase(), params)
       .then((res) => {
         if (action === "vol") this.say("Volume " + res.volume + "/" + res.maxVolume);
@@ -111,18 +198,15 @@ Page({
       .then((res) => {
         if (!res.screenOn) {
           st.app.setProperty(hmUI.prop.TEXT, "Rolê");
-          st.info.setProperty(hmUI.prop.TEXT, "Tela do celular desligada");
+          this.showInfo("Tela do celular desligada");
           return;
         }
         st.app.setProperty(hmUI.prop.TEXT, res.app || "Rolê");
-        st.info.setProperty(hmUI.prop.TEXT, res.app ? (res.creator || "") : "Abra Shorts, Reels ou TikTok");
-        if (Date.now() > st.flashUntil) {
-          st.flash.setProperty(hmUI.prop.MORE, { text: "Deslize ↑ próximo · ↓ anterior", color: 0x777777 });
-        }
+        this.showInfo(res.app ? (res.creator || HINT) : "Abra Shorts, Reels ou TikTok");
       })
       .catch((e) => {
         st.app.setProperty(hmUI.prop.TEXT, "Rolê");
-        st.info.setProperty(hmUI.prop.TEXT, String(e).replace("Error: ", "").slice(0, 60));
+        this.showInfo(String(e).replace("Error: ", "").slice(0, 60));
       });
   },
 });
