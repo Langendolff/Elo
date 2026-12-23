@@ -98,6 +98,7 @@ class VideoRemoteService : AccessibilityService() {
         @Volatile var instance: VideoRemoteService? = null
         val APPS = mapOf(
             "com.google.android.youtube" to "YouTube Shorts",
+            "app.morphe.android.youtube" to "YouTube Shorts",
             "com.instagram.android" to "Instagram Reels",
             "com.zhiliaoapp.musically" to "TikTok",
             "com.ss.android.ugc.trill" to "TikTok",

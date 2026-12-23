@@ -2,7 +2,7 @@
 <!-- Rolê: swipes/taps on short-video apps from the band. Limited to those apps. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/remote_description"
-    android:packageNames="com.google.android.youtube,com.instagram.android,com.zhiliaoapp.musically,com.ss.android.ugc.trill,com.kwai.video"
+    android:packageNames="com.google.android.youtube,app.morphe.android.youtube,com.instagram.android,com.zhiliaoapp.musically,com.ss.android.ugc.trill,com.kwai.video"
     android:accessibilityEventTypes="typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:notificationTimeout="300"
