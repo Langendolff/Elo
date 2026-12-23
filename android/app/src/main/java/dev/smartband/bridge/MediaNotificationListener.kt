@@ -4,22 +4,22 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 
 /**
- * Notification access: reads WhatsApp notifications for the "Recado" band app
- * (see [WhatsApp]) and unlocks MediaSessionManager.getActiveSessions() as a
+ * Notification access: reads WhatsApp and Telegram notifications for the "Recado"
+ * band app (see [Messages]) and unlocks MediaSessionManager.getActiveSessions() as a
  * fallback controller source. (Class name kept so the existing grant stays.)
  */
 class MediaNotificationListener : NotificationListenerService() {
 
     override fun onListenerConnected() {
-        WhatsApp.init(this)
+        Messages.init(this)
         // Pick up conversations that are already in the shade.
         try {
-            activeNotifications?.forEach { WhatsApp.onPosted(this, it) }
+            activeNotifications?.forEach { Messages.onPosted(this, it) }
         } catch (_: Exception) {
         }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        WhatsApp.onPosted(this, sbn)
+        Messages.onPosted(this, sbn)
     }
 }

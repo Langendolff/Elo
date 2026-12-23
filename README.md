@@ -6,7 +6,7 @@
 
 Este repositório tem apps próprios para a **Amazfit Band 7** (Zepp OS 1.0) e o **Elo**, um app Android que liga a pulseira ao celular.
 
-A pulseira não tem internet, GPS nem acesso aos outros apps do celular. Por isso, cada app da pulseira só mostra a tela e manda pedidos, e quem faz o trabalho é o Elo no celular: controlar o player, ler o WhatsApp, falar com o OsmAnd, receber os avisos do Claude Code.
+A pulseira não tem internet, GPS nem acesso aos outros apps do celular. Por isso, cada app da pulseira só mostra a tela e manda pedidos, e quem faz o trabalho é o Elo no celular: controlar o player, ler o WhatsApp e o Telegram, falar com o OsmAnd, receber os avisos do Claude Code.
 
 ```
  Band 7 (app da pulseira)
@@ -15,7 +15,7 @@ A pulseira não tem internet, GPS nem acesso aos outros apps do celular. Por iss
  "side service" do app, rodando dentro do Zepp no celular
      │  HTTP em 127.0.0.1:8765
      ▼
- Elo (Android) ──► players de música, WhatsApp, OsmAnd, apps de vídeo
+ Elo (Android) ──► players de música, WhatsApp, Telegram, OsmAnd, apps de vídeo
      ▲
      │  HTTP na rede local / Tailscale, porta 8766, com token
  PC (hooks do Claude Code)
@@ -27,7 +27,7 @@ A pulseira não tem internet, GPS nem acesso aos outros apps do celular. Por iss
 |---|---|---|---|
 | <img src="band/assets/band7/icon.png" width="40"> | **Pulso** | `band/` | Controle de música |
 | <img src="claude-band/assets/band7/icon.png" width="40"> | **Claude** | `claude-band/` | Avisos e uso do plano do Claude Code; responder pedidos pela pulseira |
-| <img src="recado-band/assets/band7/icon.png" width="40"> | **Recado** | `recado-band/` | Ler e responder conversas do WhatsApp |
+| <img src="recado-band/assets/band7/icon.png" width="40"> | **Recado** | `recado-band/` | Ler e responder conversas do WhatsApp e do Telegram |
 | <img src="role-band/assets/band7/icon.png" width="40"> | **Rolê** | `role-band/` | Controle remoto de vídeos curtos (Shorts, Reels, TikTok) |
 | <img src="rumo-band/assets/band7/icon.png" width="40"> | **Rumo** | `rumo-band/` | Navegação a pé, curva a curva, com o OsmAnd |
 
@@ -44,11 +44,12 @@ A pulseira não tem internet, GPS nem acesso aos outros apps do celular. Por iss
 - Com **"Responder pela pulseira"** ligado, os pedidos de permissão (**Permitir / Negar / Responder no PC**) e as perguntas do Claude Code aparecem na pulseira e podem ser respondidos lá.
 - Funciona fora de casa pelo Tailscale. O script do PC tenta cada endereço configurado em ordem.
 
-### Recado: WhatsApp
+### Recado: WhatsApp e Telegram
 
-- Lê as conversas pelas **notificações** do WhatsApp. Não usa biblioteca não oficial, então não há risco de banimento.
+- Lê as conversas pelas **notificações** do WhatsApp e do Telegram. Não usa biblioteca não oficial, então não há risco de banimento.
+- Cada conversa mostra de qual app veio (**W** verde ou **T** azul). No Elo dá para desligar um dos apps.
 - Responde com **respostas prontas** (editáveis no Elo) ou com um **teclado de celular antigo** (T9, com acentos).
-- Só dá para responder enquanto a notificação da conversa estiver no celular, que é quando o WhatsApp oferece a resposta rápida.
+- Só dá para responder enquanto a notificação da conversa estiver no celular, que é quando o app oferece a resposta rápida.
 
 ### Rolê: vídeos curtos
 
@@ -69,7 +70,7 @@ Fica em `android/`. É escrito em Kotlin, **sem dependências**, com minSdk 31.
 - Roda como serviço em primeiro plano, com um servidor HTTP em `127.0.0.1:8765` para os apps da pulseira e outro em `0.0.0.0:8766` (com token) para o PC.
 - A tela inicial lista os apps da pulseira com o estado de cada um. Tocar num app abre as configurações dele: player fixo, respostas prontas, lugares salvos, permissões...
 - Permissões usadas (cada tela do app explica para que serve cada uma):
-  - **Acesso às notificações:** controlar os players e ler o WhatsApp.
+  - **Acesso às notificações:** controlar os players e ler o WhatsApp e o Telegram.
   - **Música e arquivos:** Biblioteca do celular e letras.
   - **Sobrepor a outros apps:** abrir uma música no player a partir da pulseira.
   - **Acessibilidade:** os gestos do Rolê.

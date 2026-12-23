@@ -13,8 +13,14 @@ const BG = 0x1c1c1e;
 const BG_PRESSED = 0x3a3a3c;
 const ACCENT = 0x5ac8fa;
 const REFRESH_S = 15;
+// Which app a chat came from: a letter in the app's color, left of the name.
+const APPS = {
+  wa: { letter: "W", color: 0x25d366 },
+  tg: { letter: "T", color: 0x2aabee },
+};
+const BADGE = 18;
 
-/** WhatsApp conversations seen by the Elo app, most recent first. */
+/** WhatsApp and Telegram conversations seen by the Elo app, most recent first. */
 Page({
   state: { destroyed: false, rows: [], key: null, empty: null, tick: null },
 
@@ -52,13 +58,13 @@ Page({
     const st = this.state;
     const chats = res.chats || [];
     // Rebuild only when something changed, so the scroll position stays.
-    const key = chats.map((c) => c.key + c.ts + "/" + c.unread).join("|");
+    const key = chats.map((c) => c.key + c.ts + "/" + c.unread + "/" + c.title).join("|");
     if (key === st.key) return;
     st.key = key;
     st.rows.forEach((w) => hmUI.deleteWidget(w));
     st.rows = [];
     st.empty.setProperty(hmUI.prop.TEXT, chats.length ? "" :
-      "Você não tem novas mensagens.\n\nAs conversas aparecem aqui quando chega uma mensagem no WhatsApp.");
+      "Você não tem novas mensagens.\n\nAs conversas aparecem aqui quando chega uma mensagem no WhatsApp ou no Telegram.");
 
     const add = (type, o) => {
       const w = hmUI.createWidget(type, o);
@@ -72,8 +78,17 @@ Page({
         x: 6, y, w: W - 12, h: ROW_H, radius: 12, text: "",
         normal_color: BG, press_color: BG_PRESSED, click_func: open,
       });
+      const app = APPS[c.app] || APPS.wa;
+      add(hmUI.widget.FILL_RECT, {
+        x: 14, y: y + 7, w: BADGE, h: BADGE, radius: BADGE / 2, color: app.color,
+      });
+      const badge = add(hmUI.widget.TEXT, {
+        x: 14, y: y + 7, w: BADGE, h: BADGE, color: 0xffffff, text_size: 12,
+        align_h: hmUI.align.CENTER_H, align_v: hmUI.align.CENTER_V, text: app.letter,
+      });
+      const nameX = 14 + BADGE + 6;
       const name = add(hmUI.widget.TEXT, {
-        x: 14, y: y + 4, w: W - 28 - (c.unread ? 34 : 0), h: 24,
+        x: nameX, y: y + 4, w: W - 14 - nameX - (c.unread ? 34 : 0), h: 24,
         color: c.unread ? 0xffffff : 0xcccccc, text_size: 17,
         align_h: hmUI.align.LEFT, align_v: hmUI.align.CENTER_V,
         text_style: hmUI.text_style.ELLIPSIS, text: c.title,
@@ -87,6 +102,7 @@ Page({
       });
       name.addEventListener(hmUI.event.CLICK_UP, open);
       last.addEventListener(hmUI.event.CLICK_UP, open);
+      badge.addEventListener(hmUI.event.CLICK_UP, open);
       if (c.unread) {
         add(hmUI.widget.FILL_RECT, { x: W - 44, y: y + 6, w: 28, h: 20, radius: 10, color: ACCENT });
         add(hmUI.widget.TEXT, {

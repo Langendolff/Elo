@@ -63,6 +63,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Messages.init(this) // the on/off switches read its settings even with the Elo stopped
         window.decorView.setBackgroundColor(bg)
         scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -162,7 +163,7 @@ class MainActivity : Activity() {
         c.addView(space(10))
         c.addView(appCard(R.drawable.app_claude, "Claude", "Avisos e uso do Claude Code", Screen.CLAUDE, ::claudeState))
         c.addView(space(10))
-        c.addView(appCard(R.drawable.app_recado, "Recado", "Conversas do WhatsApp", Screen.RECADO, ::recadoState))
+        c.addView(appCard(R.drawable.app_recado, "Recado", "WhatsApp e Telegram", Screen.RECADO, ::recadoState))
         c.addView(space(10))
         c.addView(appCard(R.drawable.app_role, "Rolê", "Controle de vídeos curtos", Screen.ROLE, ::roleState))
         c.addView(space(10))
@@ -354,13 +355,19 @@ class MainActivity : Activity() {
     }
 
     private fun buildRecado(c: LinearLayout) {
-        appHeader(c, R.drawable.app_recado, "Recado", "Conversas do WhatsApp", ::recadoState)
+        appHeader(c, R.drawable.app_recado, "Recado", "WhatsApp e Telegram", ::recadoState)
 
         c.addView(sectionTitle("Permissão"))
         c.addView(cardOf(
-            permissionRow("Notificações do WhatsApp", "Para o Recado ler e responder",
+            permissionRow("Acesso às notificações", "Para o Recado ler e responder as conversas",
                 ::listenerOk) { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
         ))
+
+        c.addView(sectionTitle("Apps de mensagem"))
+        val appRows = Messages.APPS.flatMapIndexed { i, app ->
+            listOfNotNull(if (i > 0) divider() else null, appToggleRow(app))
+        }
+        c.addView(cardOf(*appRows.toTypedArray()))
 
         c.addView(sectionTitle("Respostas prontas"))
         val box = EditText(this).apply {
@@ -387,7 +394,7 @@ class MainActivity : Activity() {
                 },
                 flatButton("Restaurar padrão") {
                     prefs().edit().remove("wa_replies").apply()
-                    box.setText(WhatsApp.DEFAULT_REPLIES.joinToString("\n"))
+                    box.setText(Messages.DEFAULT_REPLIES.joinToString("\n"))
                     toast("Respostas padrão restauradas")
                 },
             ),
@@ -396,10 +403,10 @@ class MainActivity : Activity() {
         c.addView(sectionTitle("Conversas"))
         c.addView(cardOf(
             label("Só aparecem conversas que mandaram mensagem desde que o acesso foi liberado. " +
-                "Dá para responder enquanto a notificação do WhatsApp estiver no celular.", 14f, muted),
+                "Dá para responder enquanto a notificação da conversa estiver no celular.", 14f, muted),
             space(4),
             flatButton("Limpar conversas") {
-                WhatsApp.clear()
+                Messages.clear()
                 toast("Conversas apagadas da pulseira")
                 refresh()
             },
@@ -550,7 +557,7 @@ class MainActivity : Activity() {
     }
 
     private fun recadoState(): Pair<String, Int> {
-        val (chats, answerable) = WhatsApp.counts()
+        val (chats, answerable) = Messages.counts()
         return when {
             !listenerOk() -> "Falta liberar as notificações" to amber
             chats == 0 -> "Nenhuma conversa ainda" to muted
@@ -577,7 +584,7 @@ class MainActivity : Activity() {
 
     private fun currentReplies(): List<String> =
         prefs().getString("wa_replies", null)?.split("\n")?.filter { it.isNotBlank() }
-            ?: WhatsApp.DEFAULT_REPLIES
+            ?: Messages.DEFAULT_REPLIES
 
     // ------------------------------------------------------------ building blocks
 
@@ -642,6 +649,33 @@ class MainActivity : Activity() {
                 addView(label(why, 13f, muted))
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(badge)
+        }
+    }
+
+    /** A messaging app with an on/off pill; off hides its chats on the band. */
+    private fun appToggleRow(app: Messages.App): View {
+        val name = label(app.label, 16f, ink)
+        val pill = label("", 13f, Color.BLACK, bold = true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+        }
+        val flip = { _: View ->
+            Messages.setOn(this, app.id, !Messages.isOn(app.id))
+            refresh()
+        }
+        updaters += {
+            val on = Messages.isOn(app.id)
+            pill.text = if (on) "Ligado" else "Desligado"
+            pill.setTextColor(if (on) Color.BLACK else muted)
+            pill.background = if (on) rounded(teal, dp(16)) else rounded(Color.TRANSPARENT, dp(16), line)
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setOnClickListener(flip)
+            pill.setOnClickListener(flip)
+            addView(name, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(pill)
         }
     }
 

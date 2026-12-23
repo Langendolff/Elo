@@ -1,6 +1,6 @@
 import { MessageBuilder } from "../shared/message";
 
-// The Elo app on the phone reads WhatsApp notifications and sends replies.
+// The Elo app on the phone reads WhatsApp and Telegram notifications and sends replies.
 const BRIDGE = "http://127.0.0.1:8765";
 
 const messageBuilder = new MessageBuilder();
@@ -12,11 +12,11 @@ async function bridgeGet(path) {
 
 const enc = encodeURIComponent;
 const ROUTES = {
-  CHATS: () => "/wa/chats",
-  CHAT: (p) => "/wa/chat?key=" + enc(p.key) + "&limit=" + (p.limit || 20),
-  REPLY: (p) => "/wa/reply?key=" + enc(p.key) + "&text=" + enc(p.text),
-  READ: (p) => "/wa/read?key=" + enc(p.key),
-  REPLIES: () => "/wa/replies",
+  CHATS: () => "/msg/chats",
+  CHAT: (p) => "/msg/chat?key=" + enc(p.key) + "&limit=" + (p.limit || 20),
+  REPLY: (p) => "/msg/reply?key=" + enc(p.key) + "&text=" + enc(p.text),
+  READ: (p) => "/msg/read?key=" + enc(p.key),
+  REPLIES: () => "/msg/replies",
 };
 
 AppSideService({

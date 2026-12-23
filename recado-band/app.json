@@ -5,12 +5,12 @@
     "appName": "Recado",
     "appType": "app",
     "version": {
-      "code": 1,
-      "name": "1.0.1"
+      "code": 2,
+      "name": "1.1.0"
     },
     "icon": "icon.png",
     "vender": "smartband",
-    "description": "Conversas do WhatsApp na Band 7: ler e responder com frases prontas"
+    "description": "Conversas do WhatsApp e do Telegram na Band 7: ler e responder"
   },
   "permissions": [],
   "runtime": {

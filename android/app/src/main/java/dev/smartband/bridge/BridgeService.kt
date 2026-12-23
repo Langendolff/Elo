@@ -35,7 +35,7 @@ class BridgeService : Service() {
         player = PlayerLink(this).also { it.connect(); link = it }
         lyrics = Lyrics(this)
         claude = ClaudeFeed(this).also { feed = it }
-        WhatsApp.init(this)
+        Messages.init(this)
         osm = OsmAndLink(this).also { rumo = it }
         server = HttpServer("127.0.0.1", PORT, ::route).also { it.start() }
         // Reachable from the local network (the PC), token-protected, Claude endpoints only.
@@ -86,7 +86,9 @@ class BridgeService : Service() {
         val path = req.path
         val q = req.query
         if (path.startsWith("/claude/")) return routeClaude(path, q)
-        if (path.startsWith("/wa/")) return routeWhatsApp(path, q)
+        // /msg/ since Telegram; /wa/ kept for band apps installed before.
+        if (path.startsWith("/msg/")) return routeMessages(path.removePrefix("/msg"), q)
+        if (path.startsWith("/wa/")) return routeMessages(path.removePrefix("/wa"), q)
         if (path.startsWith("/nav/")) return HttpResponse.json(routeNav(path, q).toString())
         if (path.startsWith("/reels/")) {
             return HttpResponse.json(VideoRemoteService.handle(path.removePrefix("/reels/"), q).toString())
@@ -159,20 +161,20 @@ class BridgeService : Service() {
         else -> HttpResponse.error(404, "unknown path $path")
     }
 
-    private fun routeWhatsApp(path: String, q: Map<String, String>): HttpResponse {
+    private fun routeMessages(path: String, q: Map<String, String>): HttpResponse {
         val key = q["key"] ?: ""
         return when (path) {
-            "/wa/chats" -> HttpResponse.json(WhatsApp.chatsJson().toString())
-            "/wa/chat" -> WhatsApp.chatJson(key, (q["limit"]?.toIntOrNull() ?: 20).coerceIn(1, 40))
+            "/chats" -> HttpResponse.json(Messages.chatsJson().toString())
+            "/chat" -> Messages.chatJson(key, (q["limit"]?.toIntOrNull() ?: 20).coerceIn(1, 40))
                 ?.let { HttpResponse.json(it.toString()) } ?: HttpResponse.error(404, "conversa não encontrada")
-            "/wa/reply" -> {
+            "/reply" -> {
                 val text = q["text"]?.trim().orEmpty()
                 if (text.isEmpty()) HttpResponse.error(400, "texto vazio")
-                else HttpResponse.json(WhatsApp.reply(key, text).toString())
+                else HttpResponse.json(Messages.reply(key, text).toString())
             }
-            "/wa/read" -> HttpResponse.json(WhatsApp.markRead(key).toString())
-            "/wa/replies" -> HttpResponse.json(WhatsApp.repliesJson(this).toString())
-            "/wa/clear" -> { WhatsApp.clear(); HttpResponse.json("""{"ok":true}""") }
+            "/read" -> HttpResponse.json(Messages.markRead(key).toString())
+            "/replies" -> HttpResponse.json(Messages.repliesJson(this).toString())
+            "/clear" -> { Messages.clear(); HttpResponse.json("""{"ok":true}""") }
             else -> HttpResponse.error(404, "unknown path $path")
         }
     }

@@ -14,23 +14,34 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * WhatsApp conversations as seen through its notifications (no unofficial
- * clients, so no ban risk). Replies go through the notification's own
- * "Responder" action. Only chats that notified since the listener started
- * are known, and a chat can be answered while WhatsApp keeps its reply action.
+ * Conversations of messaging apps (WhatsApp, Telegram) as seen through their
+ * notifications (no unofficial clients, so no ban risk). Every supported app
+ * posts Android's standard MessagingStyle notification with an inline reply
+ * action, so one reader serves them all. Replies go through the notification's
+ * own "Responder" action. Only chats that notified since the listener started
+ * are known, and a chat can be answered while the app keeps its reply action.
  *
  * Data stays on the phone and is served to the band over the loopback server
  * only, never on the LAN port.
  */
-object WhatsApp {
+object Messages {
     private const val TAG = "BandBridge"
-    private val PACKAGES = setOf("com.whatsapp", "com.whatsapp.w4b")
     private const val MAX_CHATS = 30
     private const val MAX_MESSAGES = 40
+
+    /** A supported messaging app. [id] goes to the band and prefixes chat keys. */
+    class App(val id: String, val label: String, val packages: Set<String>)
+
+    val APPS = listOf(
+        App("wa", "WhatsApp", setOf("com.whatsapp", "com.whatsapp.w4b")),
+        App("tg", "Telegram", setOf("org.telegram.messenger", "org.telegram.messenger.web")),
+    )
+    private fun appOf(pkg: String) = APPS.firstOrNull { pkg in it.packages }
 
     private class Chat(val key: String) {
         var title = ""
         var group = false
+        var app = "wa"
         var pkg = "com.whatsapp"
         val messages = ArrayList<JSONObject>() // oldest first: {ts, sender, text, me}
         var unread = 0
@@ -42,6 +53,7 @@ object WhatsApp {
     private val chats = LinkedHashMap<String, Chat>()
     private var store: File? = null
     private var appContext: Context? = null
+    private const val PREF_OFF = "msg_apps_off"
 
     val DEFAULT_REPLIES = listOf(
         "Ok", "Sim", "Não", "Já respondo", "Estou dirigindo, falo depois",
@@ -52,16 +64,39 @@ object WhatsApp {
     fun init(context: Context) {
         if (appContext != null) return
         appContext = context.applicationContext
-        store = File(context.filesDir, "whatsapp.json")
+        store = File(context.filesDir, "messages.json")
         load()
+    }
+
+    // ------------------------------------------------------------ which apps are on
+
+    private fun offApps(): Set<String> = appContext
+        ?.getSharedPreferences("pulso", Context.MODE_PRIVATE)
+        ?.getStringSet(PREF_OFF, emptySet()) ?: emptySet()
+
+    fun isOn(appId: String) = appId !in offApps()
+
+    /** Turns an app on or off. Off hides its chats on the band and stops reading it. */
+    @Synchronized
+    fun setOn(context: Context, appId: String, on: Boolean) {
+        init(context)
+        val off = offApps().toMutableSet()
+        if (on) off -= appId else off += appId
+        context.getSharedPreferences("pulso", Context.MODE_PRIVATE).edit().putStringSet(PREF_OFF, off).apply()
+    }
+
+    private fun visible(): List<Chat> {
+        val off = offApps()
+        return chats.values.filter { it.app !in off }
     }
 
     // ------------------------------------------------------------ from the listener
 
     @Synchronized
     fun onPosted(context: Context, sbn: StatusBarNotification) {
-        if (sbn.packageName !in PACKAGES) return
+        val app = appOf(sbn.packageName) ?: return
         init(context)
+        if (!isOn(app.id)) return
         val n = sbn.notification
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         // "Procurando novas mensagens" and other status notifications.
@@ -77,10 +112,13 @@ object WhatsApp {
         val self = selfName(ex)
         val group = ex.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION,
             ex.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE) != null)
-        val key = n.shortcutId ?: sbn.tag ?: return
+        // Same contact on two apps = two chats, so the key carries the app.
+        val id = n.shortcutId ?: sbn.tag ?: sbn.id.toString()
+        val key = app.id + ":" + id
         val chat = chats.remove(key) ?: Chat(key)
         chats[key] = chat // move to the end = most recent
         chat.group = group
+        chat.app = app.id
         chat.pkg = sbn.packageName
         title(ex, messages, self, group)?.let { chat.title = it }
         if (chat.title.isEmpty()) chat.title = "Conversa"
@@ -101,7 +139,7 @@ object WhatsApp {
         save()
     }
 
-    /** The phone owner's name as WhatsApp puts it on their own messages. */
+    /** The phone owner's name as the app puts it on their own messages. */
     private fun selfName(ex: Bundle): String? {
         @Suppress("DEPRECATION")
         val user = ex.getParcelable<android.app.Person>(Notification.EXTRA_MESSAGING_PERSON)
@@ -111,7 +149,7 @@ object WhatsApp {
 
     /**
      * Chat name. Groups: the conversation title. One-to-one: the other person
-     * (WhatsApp puts the owner's own name in the title after a reply).
+     * (the app may put the owner's own name in the title after a reply).
      */
     private fun title(ex: Bundle, messages: Array<Parcelable>?, self: String?, group: Boolean): String? {
         if (group) ex.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.let { return cleanTitle(it.toString()) }
@@ -129,7 +167,7 @@ object WhatsApp {
         return (person?.name ?: b.getCharSequence("sender"))?.toString()
     }
 
-    /** WhatsApp titles like "Ana (2 mensagens)"; keep the name. */
+    /** Titles like "Ana (2 mensagens)"; keep the name. */
     private fun cleanTitle(t: String) = t.replace(Regex("""\s*\(\d+ \S+\)$"""), "")
 
     private fun mergeMessages(chat: Chat, arr: Array<Parcelable>, self: String?): Int {
@@ -150,7 +188,7 @@ object WhatsApp {
                 (me && it.optBoolean("me") && Math.abs(it.optLong("ts") - ts) < 5 * 60_000))
         }
         if (dup != null) {
-            if (me) dup.put("ts", ts) // keep WhatsApp's time for our own reply
+            if (me) dup.put("ts", ts) // keep the app's time for our own reply
             return false
         }
         chat.messages += JSONObject()
@@ -164,15 +202,16 @@ object WhatsApp {
 
     /** For the settings screen: (chats, chats that can be answered now). */
     @Synchronized
-    fun counts(): Pair<Int, Int> = chats.size to chats.values.count { it.reply != null }
+    fun counts(): Pair<Int, Int> = visible().let { v -> v.size to v.count { it.reply != null } }
 
     @Synchronized
     fun chatsJson(): JSONObject {
         val arr = JSONArray()
-        for (c in chats.values.reversed()) {
+        for (c in visible().reversed()) {
             val last = c.messages.lastOrNull()
             arr.put(JSONObject()
                 .put("key", c.key)
+                .put("app", c.app)
                 .put("title", c.title)
                 .put("group", c.group)
                 .put("unread", c.unread)
@@ -186,14 +225,14 @@ object WhatsApp {
     /** Messages of one chat (newest last); opening it clears the unread count. */
     @Synchronized
     fun chatJson(key: String, limit: Int): JSONObject? {
-        val c = chats[key] ?: return null
+        val c = chats[key]?.takeIf { isOn(it.app) } ?: return null
         c.unread = 0
         save()
         val msgs = JSONArray()
         for (m in c.messages.takeLast(limit)) msgs.put(m)
         return JSONObject()
             .put("now", System.currentTimeMillis())
-            .put("key", c.key).put("title", c.title).put("group", c.group)
+            .put("key", c.key).put("app", c.app).put("title", c.title).put("group", c.group)
             .put("canReply", c.reply != null)
             .put("messages", msgs)
     }
@@ -221,7 +260,7 @@ object WhatsApp {
             synchronized(this) { chats[key]?.reply = null }
             JSONObject().put("ok", false).put("error", "A notificação expirou. Espere uma nova mensagem.")
         } catch (e: Exception) {
-            Log.w(TAG, "whatsapp reply failed: $e")
+            Log.w(TAG, "message reply failed: $e")
             JSONObject().put("ok", false).put("error", e.toString().take(120))
         }
     }
@@ -258,31 +297,38 @@ object WhatsApp {
         try {
             val arr = JSONArray()
             for (c in chats.values) arr.put(JSONObject()
-                .put("key", c.key).put("title", c.title).put("group", c.group).put("pkg", c.pkg)
+                .put("key", c.key).put("title", c.title).put("group", c.group)
+                .put("app", c.app).put("pkg", c.pkg)
                 .put("unread", c.unread).put("updated", c.updated)
                 .put("messages", JSONArray(c.messages)))
             f.writeText(JSONObject().put("chats", arr).toString())
         } catch (e: Exception) {
-            Log.w(TAG, "cannot save whatsapp: $e")
+            Log.w(TAG, "cannot save messages: $e")
         }
     }
 
     private fun load() {
         val f = store ?: return
+        // Before Telegram the file was whatsapp.json, with keys without the app prefix.
+        val old = File(f.parentFile, "whatsapp.json")
+        val legacy = !f.exists() && old.exists()
+        val src = if (legacy) old else f
         try {
-            if (!f.exists()) return
-            val arr = JSONObject(f.readText()).optJSONArray("chats") ?: return
+            if (!src.exists()) return
+            val arr = JSONObject(src.readText()).optJSONArray("chats") ?: return
             for (i in 0 until arr.length()) {
                 val j = arr.getJSONObject(i)
-                val c = Chat(j.getString("key"))
+                val c = Chat(if (legacy) "wa:" + j.getString("key") else j.getString("key"))
                 c.title = j.optString("title"); c.group = j.optBoolean("group"); c.pkg = j.optString("pkg", c.pkg)
+                c.app = j.optString("app", appOf(c.pkg)?.id ?: "wa")
                 c.unread = j.optInt("unread"); c.updated = j.optLong("updated")
                 val m = j.optJSONArray("messages") ?: JSONArray()
                 for (k in 0 until m.length()) c.messages += m.getJSONObject(k)
                 chats[c.key] = c
             }
         } catch (e: Exception) {
-            Log.w(TAG, "cannot load whatsapp: $e")
+            Log.w(TAG, "cannot load messages: $e")
         }
+        if (legacy) { save(); old.delete() }
     }
 }
