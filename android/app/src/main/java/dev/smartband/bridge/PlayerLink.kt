@@ -121,6 +121,8 @@ class PlayerLink(private val context: Context) {
             .put("album", md?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: JSONObject.NULL)
             .put("mediaId", md?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID) ?: JSONObject.NULL)
             .put("hasArt", md?.let { artBitmap(it) != null || artUri(it) != null } ?: false)
+            .put("volume", c.playbackInfo?.currentVolume ?: 0)
+            .put("maxVolume", c.playbackInfo?.maxVolume ?: 0)
     }
 
     /** Title, artist, album and duration of the current track, or null. */
@@ -147,9 +149,15 @@ class PlayerLink(private val context: Context) {
             "seek" -> t.seekTo(query["ms"]?.toLongOrNull() ?: return@onMain err("missing ms"))
             "playId" -> t.playFromMediaId(query["id"] ?: return@onMain err("missing id"), null)
             "search" -> t.playFromSearch(query["q"] ?: return@onMain err("missing q"), null)
+            // Volume of the output the player uses (media volume for local playback); flags=0: no system UI.
+            "volUp" -> c.adjustVolume(android.media.AudioManager.ADJUST_RAISE, 0)
+            "volDown" -> c.adjustVolume(android.media.AudioManager.ADJUST_LOWER, 0)
+            "vol" -> c.setVolumeTo(query["v"]?.toIntOrNull() ?: return@onMain err("missing v"), 0)
             else -> return@onMain err("unknown action $action")
         }
         JSONObject().put("ok", true)
+            .put("volume", c.playbackInfo?.currentVolume ?: 0)
+            .put("maxVolume", c.playbackInfo?.maxVolume ?: 0)
     }
 
     /** Full child lists, cached briefly so paging through them doesn't re-query the player. */

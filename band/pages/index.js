@@ -12,21 +12,26 @@ const ACCENT_PRESSED = 0xfeb4a8;
 const BTN = 0x2c2c2e;
 const BTN_PRESSED = 0x48484a;
 
-// Progress bar geometry.
+// Layout, top to bottom (screen is 194 x 368).
+const COVER = 112; // multiple of 16; tap it to open the lyrics
+const COVER_X = Math.floor((W - COVER) / 2);
+const COVER_Y = 22;
+const TITLE_Y = 138;
+const ARTIST_Y = 182;
 const BAR_X = 12;
 const BAR_W = W - 24;
-const BAR_Y = 170;
+const BAR_Y = 214;
 const BAR_H = 6;
+const CTRL_Y = 244;
+const VOL_Y = 304;
+const VOL_BAR_X = 62;
+const VOL_BAR_W = W - 2 * VOL_BAR_X;
+const HINT_Y = 346;
 
 // How often to ask the phone for fresh status (seconds). Between polls the
 // position is extrapolated locally, so the bar moves without Bluetooth traffic.
 const POLL_PLAYING = 10;
 const POLL_PAUSED = 15;
-
-// Album cover: 80x80 device-format image fetched from the bridge.
-const COVER = 80;
-const COVER_X = Math.floor((W - COVER) / 2);
-const COVER_Y = 8;
 
 function now() {
   return Date.now();
@@ -37,6 +42,14 @@ function fmt(ms) {
   const m = Math.floor(s / 60);
   const r = s % 60;
   return m + ":" + (r < 10 ? "0" : "") + r;
+}
+
+function openLibrary() {
+  hmApp.gotoPage({ url: "pages/browse", param: JSON.stringify({}) });
+}
+
+function openLyrics() {
+  hmApp.gotoPage({ url: "pages/lyrics", param: JSON.stringify({}) });
 }
 
 Page({
@@ -51,6 +64,9 @@ Page({
     mediaKey: "",
     busy: false,
     coverKey: "",
+    volume: 0,
+    maxVolume: 0,
+    volumeHoldUntil: 0, // ignore polled volume briefly after a local change
   },
 
   build() {
@@ -64,26 +80,36 @@ Page({
   buildPage() {
     const w = this.state.w;
 
+    // ---- cover (tap -> lyrics)
     w.coverBg = hmUI.createWidget(hmUI.widget.FILL_RECT, {
-      x: COVER_X, y: COVER_Y, w: COVER, h: COVER, radius: 8, color: 0x1c1c1e,
+      x: COVER_X, y: COVER_Y, w: COVER, h: COVER, radius: 10, color: 0x1c1c1e,
     });
+    w.coverBg.addEventListener(hmUI.event.CLICK_UP, openLyrics);
     w.cover = null;
 
+    w.info = hmUI.createWidget(hmUI.widget.TEXT, {
+      x: 4, y: 2, w: W - 8, h: 18,
+      color: 0x777777, text_size: 12,
+      align_h: hmUI.align.CENTER_H, align_v: hmUI.align.CENTER_V,
+      text: "",
+    });
+
+    // ---- title / artist
     w.title = createFitText({
-      x: 6, y: 92, w: W - 12, h: 50,
+      x: 6, y: TITLE_Y, w: W - 12, h: 44,
       color: 0xffffff,
       align_h: hmUI.align.CENTER_H, align_v: hmUI.align.CENTER_V,
       text: "Conectando...",
-    }, [20, 18, 16, 14, 12]);
+    }, [19, 17, 15, 13, 12]);
     w.artist = createFitText({
-      x: 6, y: 142, w: W - 12, h: 20,
+      x: 6, y: ARTIST_Y, w: W - 12, h: 20,
       color: 0xaaaaaa,
       align_h: hmUI.align.CENTER_H, align_v: hmUI.align.CENTER_V,
     }, [16, 14, 12]);
 
-    // Tap anywhere on the bar row to seek.
+    // ---- progress (tap to seek)
     const seekArea = hmUI.createWidget(hmUI.widget.FILL_RECT, {
-      x: 0, y: BAR_Y - 14, w: W, h: BAR_H + 28, color: 0x000000,
+      x: 0, y: BAR_Y - 10, w: W, h: BAR_H + 20, color: 0x000000,
     });
     w.barBg = hmUI.createWidget(hmUI.widget.FILL_RECT, {
       x: BAR_X, y: BAR_Y, w: BAR_W, h: BAR_H, radius: 3, color: 0x3a3a3c,
@@ -94,21 +120,20 @@ Page({
     [seekArea, w.barBg, w.barFg].forEach((r) =>
       r.addEventListener(hmUI.event.CLICK_UP, (info) => this.seekTo(info))
     );
-
     const timeText = (x, align) =>
       hmUI.createWidget(hmUI.widget.TEXT, {
-        x, y: BAR_Y + 9, w: 70, h: 18,
-        color: 0x888888, text_size: 14,
+        x, y: BAR_Y + 8, w: 70, h: 18,
+        color: 0x888888, text_size: 13,
         align_h: align, align_v: hmUI.align.CENTER_V,
         text: "",
       });
     w.elapsed = timeText(BAR_X, hmUI.align.LEFT);
     w.total = timeText(W - BAR_X - 70, hmUI.align.RIGHT);
 
-    // Transport row.
+    // ---- transport
     const round = (x, text, action) =>
       hmUI.createWidget(hmUI.widget.BUTTON, {
-        x, y: 204, w: 54, h: 50, radius: 25,
+        x, y: CTRL_Y, w: 54, h: 50, radius: 25,
         text, text_size: 22,
         normal_color: BTN, press_color: BTN_PRESSED,
         click_func: () => this.control(action),
@@ -117,23 +142,40 @@ Page({
     w.toggle = round(70, ">", "toggle");
     round(128, ">>", "next");
 
-    const wide = (y, text, url) =>
+    // ---- volume: [-] ▬▬▬ [+]
+    const volBtn = (x, text, action) =>
       hmUI.createWidget(hmUI.widget.BUTTON, {
-        x: 17, y, w: W - 34, h: 44, radius: 22,
-        text, text_size: 21,
-        normal_color: ACCENT, press_color: ACCENT_PRESSED,
-        click_func: () => hmApp.gotoPage({ url, param: JSON.stringify({}) }),
+        x, y: VOL_Y, w: 44, h: 36, radius: 18,
+        text, text_size: 24,
+        normal_color: BTN, press_color: BTN_PRESSED,
+        click_func: () => this.changeVolume(action),
       });
-    wide(264, "Biblioteca", "pages/browse");
-    wide(314, "Letra", "pages/lyrics");
-
-    w.info = hmUI.createWidget(hmUI.widget.TEXT, {
-      x: COVER_X + COVER + 4, y: COVER_Y, w: W - COVER_X - COVER - 6, h: COVER,
-      color: 0x666666, text_size: 12,
-      text_style: hmUI.text_style.WRAP,
-      align_h: hmUI.align.CENTER_H, align_v: hmUI.align.CENTER_V,
-      text: "",
+    volBtn(12, "-", "volDown");
+    volBtn(W - 12 - 44, "+", "volUp");
+    hmUI.createWidget(hmUI.widget.FILL_RECT, {
+      x: VOL_BAR_X, y: VOL_Y + 15, w: VOL_BAR_W, h: 6, radius: 3, color: 0x3a3a3c,
     });
+    w.volFg = hmUI.createWidget(hmUI.widget.FILL_RECT, {
+      x: VOL_BAR_X, y: VOL_Y + 15, w: 0, h: 6, radius: 3, color: 0xdddddd,
+    });
+
+    // ---- swipe up (or tap the hint) -> library
+    const hint = hmUI.createWidget(hmUI.widget.TEXT, {
+      x: 30, y: HINT_Y, w: W - 60, h: 20,
+      color: 0x666666, text_size: 13,
+      align_h: hmUI.align.CENTER_H, align_v: hmUI.align.CENTER_V,
+      text: "^  Biblioteca",
+    });
+    hint.addEventListener(hmUI.event.CLICK_UP, openLibrary);
+    if (typeof hmApp.registerGestureEvent === "function") {
+      hmApp.registerGestureEvent((event) => {
+        if (event === hmApp.gesture.UP) {
+          openLibrary();
+          return true; // handled: don't let the system act on it
+        }
+        return false;
+      });
+    }
 
     this.refresh();
     this.state.tick = timer.createTimer(1000, 1000, () => this.onTick());
@@ -141,6 +183,7 @@ Page({
 
   onDestroy() {
     if (this.state.tick) timer.stopTimer(this.state.tick);
+    if (typeof hmApp.unregisterGestureEvent === "function") hmApp.unregisterGestureEvent();
   },
 
   // ------------------------------------------------------------ data
@@ -179,6 +222,7 @@ Page({
           this.state.coverKey = coverKey;
           this.loadCover(coverKey);
         }
+        if (now() > this.state.volumeHoldUntil) this.setVolume(s.volume, s.maxVolume);
         this.info("");
         this.drawProgress();
       })
@@ -230,6 +274,18 @@ Page({
       .catch((e) => this.info("Erro: " + String(e).slice(0, 30)));
   },
 
+  changeVolume(action) {
+    const st = this.state;
+    if (st.maxVolume > 0) {
+      // The phone reports the new level a moment late: update locally and
+      // ignore polled values for a couple of seconds.
+      const v = st.volume + (action === "volUp" ? 1 : -1);
+      this.setVolume(Math.max(0, Math.min(st.maxVolume, v)), st.maxVolume);
+      st.volumeHoldUntil = now() + 2500;
+    }
+    this.request("CONTROL", { action }).catch((e) => this.info("Erro: " + String(e).slice(0, 30)));
+  },
+
   seekTo(info) {
     const st = this.state;
     if (!st.duration || !info) return;
@@ -256,12 +312,22 @@ Page({
     st.w.total.setProperty(hmUI.prop.TEXT, st.duration ? fmt(st.duration) : "");
   },
 
+  setVolume(volume, maxVolume) {
+    const st = this.state;
+    st.volume = volume || 0;
+    st.maxVolume = maxVolume || 0;
+    const frac = st.maxVolume > 0 ? st.volume / st.maxVolume : 0;
+    st.w.volFg.setProperty(hmUI.prop.MORE, {
+      x: VOL_BAR_X, y: VOL_Y + 15, w: Math.round(VOL_BAR_W * frac), h: 6, radius: 3, color: 0xdddddd,
+    });
+  },
+
   setPlaying(playing) {
     if (playing === this.state.playing && this.state.toggleDrawn) return;
     this.state.playing = playing;
     this.state.toggleDrawn = true;
     this.state.w.toggle.setProperty(hmUI.prop.MORE, {
-      x: 70, y: 204, w: 54, h: 50, radius: 25,
+      x: 70, y: CTRL_Y, w: 54, h: 50, radius: 25,
       text: playing ? "II" : ">", text_size: 22,
       normal_color: playing ? ACCENT : BTN,
       press_color: playing ? ACCENT_PRESSED : BTN_PRESSED,
@@ -274,7 +340,8 @@ Page({
       this.showCover(null);
       return;
     }
-    const name = coverName(key);
+    // Size is part of the name so covers cached at another size aren't reused.
+    const name = coverName(key + "@" + COVER);
     if (hasCover(name)) {
       touch(name);
       this.showCover(imgPath(name));
@@ -300,7 +367,10 @@ Page({
       hmUI.deleteWidget(w.cover);
       w.cover = null;
     }
-    if (src) w.cover = hmUI.createWidget(hmUI.widget.IMG, { x: COVER_X, y: COVER_Y, src });
+    if (src) {
+      w.cover = hmUI.createWidget(hmUI.widget.IMG, { x: COVER_X, y: COVER_Y, src });
+      w.cover.addEventListener(hmUI.event.CLICK_UP, openLyrics);
+    }
   },
 
   setTrack(title, artist) {
