@@ -89,6 +89,15 @@ class BridgeService : Service() {
         return when {
             path == "/health" -> HttpResponse.json(player.health().toString())
             path == "/status" -> HttpResponse.json(player.status().toString())
+            path == "/players" -> HttpResponse.json(org.json.JSONObject()
+                .put("preferred", player.preferred)
+                .put("players", org.json.JSONArray(player.players().map { (pkg, name) ->
+                    org.json.JSONObject().put("id", pkg).put("name", name) }))
+                .toString())
+            path == "/player/set" -> {
+                player.preferred = q["id"]?.takeIf { it.isNotEmpty() } ?: PlayerLink.AUTO
+                HttpResponse.json("""{"ok":true}""")
+            }
             path.startsWith("/control/") ->
                 HttpResponse.json(player.control(path.removePrefix("/control/"), q).toString())
             path == "/browse" -> HttpResponse.json(

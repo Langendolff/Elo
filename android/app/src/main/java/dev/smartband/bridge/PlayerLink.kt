@@ -51,6 +51,15 @@ class PlayerLink(private val context: Context) {
 
     private val prefs = context.getSharedPreferences("pulso", Context.MODE_PRIVATE)
 
+    /** Players that refused the browse connection (package -> when); not retried for a while. */
+    private val refused = ConcurrentHashMap<String, Long>()
+
+    private fun refusedRecently(pkg: String) =
+        refused[pkg]?.let { System.currentTimeMillis() - it < REFUSED_RETRY_MS } == true
+
+    /** True when [pkg] has a library the band can browse. */
+    fun canBrowse(pkg: String) = browseService(pkg) != null && !refusedRecently(pkg)
+
     /** "auto" (follow whatever is playing) or a player package chosen in Elo. */
     var preferred: String
         get() = prefs.getString("player", AUTO) ?: AUTO
@@ -86,6 +95,7 @@ class PlayerLink(private val context: Context) {
                     Log.i(TAG, "browse connected to ${target.packageName}, root=${bb.root}")
                 }
                 override fun onConnectionFailed() {
+                    refused[target.packageName] = System.currentTimeMillis()
                     if (browser !== b) return
                     browseState = "refused"
                     Log.w(TAG, "browse connection refused by ${target.packageName}")
@@ -148,7 +158,7 @@ class PlayerLink(private val context: Context) {
             browsePackage,
             PLAYER_PACKAGE,
         )
-        return candidates.firstNotNullOfOrNull { browseService(it) }
+        return candidates.filterNot(::refusedRecently).firstNotNullOfOrNull { browseService(it) }
     }
 
     /** Players for Elo's picker: apps with a media session now or a browse service. */
@@ -193,11 +203,11 @@ class PlayerLink(private val context: Context) {
         val md = c.metadata
         val st = c.playbackState
         // Keep the browse connection on the player being controlled.
-        if (c.packageName != browsePackage && browseService(c.packageName) != null) connect()
+        if (c.packageName != browsePackage && canBrowse(c.packageName)) connect()
         JSONObject()
             .put("player", c.packageName)
             .put("playerName", label(c.packageName))
-            .put("canBrowse", browseService(c.packageName) != null)
+            .put("canBrowse", canBrowse(c.packageName))
             .put("state", stateName(st?.state))
             .put("position", st?.let { currentPosition(it) } ?: 0)
             .put("duration", md?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0)
@@ -250,6 +260,12 @@ class PlayerLink(private val context: Context) {
 
     /** A slice of a browse node's children. Waits up to 8 s for the player to answer. */
     fun browse(parentId: String?, offset: Int, limit: Int): JSONObject {
+        // The band asks for the library of the player being controlled.
+        val current = onMain { controller()?.packageName }
+        if (parentId == null && current != null && !canBrowse(current)) {
+            return err("${label(current)} não deixa outros apps navegarem na biblioteca. " +
+                "Os controles e a letra funcionam normalmente.")
+        }
         val id = parentId ?: onMain { browser?.takeIf { it.isConnected }?.root }
             ?: return err(if (browseState == "unsupported" || browseState == "refused")
                 "Este player não deixa navegar pela biblioteca" else "Conectando à biblioteca do player...")
@@ -377,6 +393,7 @@ class PlayerLink(private val context: Context) {
     companion object {
         private const val TAG = "BandBridge"
         private const val CACHE_MS = 60_000L
+        private const val REFUSED_RETRY_MS = 10 * 60_000L
         const val AUTO = "auto"
         /** Fallback browse target when nothing else is known (the user's usual player). */
         const val PLAYER_PACKAGE = "app.symfonik.music.player"
