@@ -181,6 +181,9 @@ class OsmAndLink(private val context: Context) {
 
     fun go(lat: Double, lon: Double, name: String): JSONObject {
         val a = await() ?: return err()
+        val located = try { a.appInfo?.lastKnownLocation != null } catch (e: Exception) { false }
+        if (!located) return JSONObject().put("error",
+            "O OsmAnd não sabe onde você está. Libere a localização dele e abra o mapa uma vez.")
         val ok = try {
             a.navigate(NavigateParams(null, 0.0, 0.0, name, lat, lon, "pedestrian", true, true))
         } catch (e: Exception) {
