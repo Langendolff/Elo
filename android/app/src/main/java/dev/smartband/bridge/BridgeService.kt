@@ -56,7 +56,11 @@ class BridgeService : Service() {
             path.startsWith("/control/") ->
                 HttpResponse.json(player.control(path.removePrefix("/control/"), q).toString())
             path == "/browse" -> HttpResponse.json(
-                player.browse(q["id"], q["page"]?.toIntOrNull(), q["size"]?.toIntOrNull()).toString()
+                player.browse(
+                    q["id"]?.takeIf { it.isNotEmpty() },
+                    q["offset"]?.toIntOrNull() ?: 0,
+                    (q["limit"]?.toIntOrNull() ?: 20).coerceIn(1, 50),
+                ).toString()
             )
             path == "/art" -> png(player.art(q["size"]?.toIntOrNull() ?: 120))
             path == "/icon" -> png(player.icon(q["id"] ?: "", q["size"]?.toIntOrNull() ?: 64))

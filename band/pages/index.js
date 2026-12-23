@@ -26,16 +26,24 @@ Page({
       text: "",
     });
 
-    const btn = (y, text, action) =>
+    // Transport row: three round buttons.
+    const round = (x, text, action) =>
       hmUI.createWidget(hmUI.widget.BUTTON, {
-        x: 17, y, w: W - 34, h: 48, radius: 24,
+        x, y: 180, w: 54, h: 54, radius: 27,
         text, text_size: 22,
-        normal_color: ACCENT, press_color: ACCENT_PRESSED,
+        normal_color: 0x2c2c2e, press_color: 0x48484a,
         click_func: () => this.control(action),
       });
-    btn(176, "Play / Pause", "toggle");
-    btn(232, "Próxima", "next");
-    btn(288, "Anterior", "prev");
+    round(12, "<<", "prev");
+    round(70, "> ||", "toggle");
+    round(128, ">>", "next");
+
+    hmUI.createWidget(hmUI.widget.BUTTON, {
+      x: 17, y: 256, w: W - 34, h: 52, radius: 26,
+      text: "Biblioteca", text_size: 22,
+      normal_color: ACCENT, press_color: ACCENT_PRESSED,
+      click_func: () => hmApp.gotoPage({ url: "pages/browse", param: JSON.stringify({}) }),
+    });
 
     this.state.info = hmUI.createWidget(hmUI.widget.TEXT, {
       x: 4, y: 340, w: W - 8, h: 24,

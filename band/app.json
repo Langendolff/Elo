@@ -25,7 +25,8 @@
       "module": {
         "page": {
           "pages": [
-            "pages/index"
+            "pages/index",
+            "pages/browse"
           ]
         },
         "app-side": {

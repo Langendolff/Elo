@@ -138,8 +138,25 @@ class PlayerLink(private val context: Context) {
         JSONObject().put("ok", true)
     }
 
-    /** Children of a browse node. Waits up to 8 s for the player to answer. */
-    fun browse(parentId: String?, page: Int?, pageSize: Int?): JSONObject {
+    /** Full child lists, cached briefly so paging through them doesn't re-query the player. */
+    private val childCache = ConcurrentHashMap<String, Pair<Long, JSONArray>>()
+
+    /** A slice of a browse node's children. Waits up to 8 s for the player to answer. */
+    fun browse(parentId: String?, offset: Int, limit: Int): JSONObject {
+        val id = parentId ?: onMain { browser?.takeIf { it.isConnected }?.root }
+            ?: return err("browse not connected ($browseState)")
+        val cached = childCache[id]?.takeIf { System.currentTimeMillis() - it.first < CACHE_MS }?.second
+        val all = cached ?: loadChildren(id).let { res ->
+            res.optJSONArray("items")?.also { childCache[id] = System.currentTimeMillis() to it }
+                ?: return res
+        }
+        val page = JSONArray()
+        val end = minOf(all.length(), offset + limit)
+        for (i in offset.coerceAtLeast(0) until end) page.put(all.get(i))
+        return JSONObject().put("parent", id).put("total", all.length()).put("offset", offset).put("items", page)
+    }
+
+    private fun loadChildren(id: String): JSONObject {
         val result = AtomicReference<JSONObject>()
         val done = CountDownLatch(1)
         main.post {
@@ -147,27 +164,14 @@ class PlayerLink(private val context: Context) {
             if (b == null || !b.isConnected) {
                 result.set(err("browse not connected ($browseState)")); done.countDown(); return@post
             }
-            val id = parentId ?: b.root
-            val options = Bundle().apply {
-                if (page != null && pageSize != null) {
-                    putInt(MediaBrowser.EXTRA_PAGE, page)
-                    putInt(MediaBrowser.EXTRA_PAGE_SIZE, pageSize)
-                }
-            }
             val cb = object : MediaBrowser.SubscriptionCallback() {
-                override fun onChildrenLoaded(pid: String, children: List<MediaBrowser.MediaItem>, opts: Bundle) =
-                    deliver(pid, children)
-                override fun onChildrenLoaded(pid: String, children: List<MediaBrowser.MediaItem>) =
-                    deliver(pid, children)
-                override fun onError(pid: String, opts: Bundle) = fail(pid)
-                override fun onError(pid: String) = fail(pid)
-
-                private fun deliver(pid: String, children: List<MediaBrowser.MediaItem>) {
+                override fun onChildrenLoaded(pid: String, children: List<MediaBrowser.MediaItem>) {
                     if (done.count == 0L) return
                     val items = JSONArray()
                     for (item in children) {
                         val d = item.description
                         val mid = item.mediaId ?: continue
+                        if (mid == "empty") continue // Symfonium's "Sem resultados" placeholder
                         seenItems[mid] = d
                         items.put(JSONObject()
                             .put("id", mid)
@@ -177,17 +181,17 @@ class PlayerLink(private val context: Context) {
                             .put("playable", item.isPlayable)
                             .put("hasIcon", d.iconBitmap != null || d.iconUri != null))
                     }
-                    result.set(JSONObject().put("parent", pid).put("items", items))
+                    result.set(JSONObject().put("items", items))
                     b.unsubscribe(pid, this)
                     done.countDown()
                 }
-                private fun fail(pid: String) {
+                override fun onError(pid: String) {
                     if (done.count == 0L) return
                     result.set(err("player returned an error for $pid"))
                     done.countDown()
                 }
             }
-            b.subscribe(id, options, cb)
+            b.subscribe(id, cb)
         }
         if (!done.await(8, TimeUnit.SECONDS)) return err("timeout waiting for player")
         return result.get()
@@ -262,6 +266,7 @@ class PlayerLink(private val context: Context) {
 
     companion object {
         private const val TAG = "BandBridge"
+        private const val CACHE_MS = 60_000L
         const val PLAYER_PACKAGE = "app.symfonik.music.player"
         const val PLAYER_BROWSER_SERVICE = "app.symfonik.core.playback.service.PlayerService"
     }
