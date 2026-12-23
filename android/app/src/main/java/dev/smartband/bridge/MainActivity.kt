@@ -163,7 +163,7 @@ class MainActivity : Activity() {
         c.addView(space(10))
         c.addView(appCard(R.drawable.app_claude, "Claude", "Avisos e uso do Claude Code", Screen.CLAUDE, ::claudeState))
         c.addView(space(10))
-        c.addView(appCard(R.drawable.app_recado, "Recado", "WhatsApp e Telegram", Screen.RECADO, ::recadoState))
+        c.addView(appCard(R.drawable.app_recado, "Recado", "WhatsApp, Telegram e mais", Screen.RECADO, ::recadoState))
         c.addView(space(10))
         c.addView(appCard(R.drawable.app_role, "Rolê", "Controle de vídeos curtos", Screen.ROLE, ::roleState))
         c.addView(space(10))
@@ -355,7 +355,7 @@ class MainActivity : Activity() {
     }
 
     private fun buildRecado(c: LinearLayout) {
-        appHeader(c, R.drawable.app_recado, "Recado", "WhatsApp e Telegram", ::recadoState)
+        appHeader(c, R.drawable.app_recado, "Recado", "WhatsApp, Telegram e mais", ::recadoState)
 
         c.addView(sectionTitle("Permissão"))
         c.addView(cardOf(

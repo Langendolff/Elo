@@ -1,6 +1,6 @@
 import { MessageBuilder } from "../shared/message";
 
-// The Elo app on the phone reads WhatsApp and Telegram notifications and sends replies.
+// The Elo app on the phone reads WhatsApp, Telegram, Instagram and Discord notifications and sends replies.
 const BRIDGE = "http://127.0.0.1:8765";
 
 const messageBuilder = new MessageBuilder();

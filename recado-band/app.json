@@ -10,7 +10,7 @@
     },
     "icon": "icon.png",
     "vender": "smartband",
-    "description": "Conversas do WhatsApp e do Telegram na Band 7: ler e responder"
+    "description": "Conversas do WhatsApp, Telegram, Instagram e Discord na Band 7: ler e responder"
   },
   "permissions": [],
   "runtime": {

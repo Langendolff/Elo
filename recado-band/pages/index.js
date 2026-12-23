@@ -17,10 +17,12 @@ const REFRESH_S = 15;
 const APPS = {
   wa: { letter: "W", color: 0x25d366 },
   tg: { letter: "T", color: 0x2aabee },
+  ig: { letter: "I", color: 0xe1306c },
+  dc: { letter: "D", color: 0x5865f2 },
 };
 const BADGE = 18;
 
-/** WhatsApp and Telegram conversations seen by the Elo app, most recent first. */
+/** WhatsApp, Telegram, Instagram and Discord conversations seen by the Elo app, most recent first. */
 Page({
   state: { destroyed: false, rows: [], key: null, empty: null, tick: null },
 
@@ -64,7 +66,7 @@ Page({
     st.rows.forEach((w) => hmUI.deleteWidget(w));
     st.rows = [];
     st.empty.setProperty(hmUI.prop.TEXT, chats.length ? "" :
-      "Você não tem novas mensagens.\n\nAs conversas aparecem aqui quando chega uma mensagem no WhatsApp ou no Telegram.");
+      "Você não tem novas mensagens.\n\nAs conversas aparecem aqui quando chega uma mensagem no WhatsApp, Telegram, Instagram ou Discord.");
 
     const add = (type, o) => {
       const w = hmUI.createWidget(type, o);

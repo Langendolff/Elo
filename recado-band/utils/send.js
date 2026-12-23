@@ -1,7 +1,7 @@
 import { pageRequest } from "./format";
 
 /**
- * Sends a reply (WhatsApp, Telegram) through the Elo app. On success shows "Enviado" via
+ * Sends a reply (WhatsApp, Telegram, Instagram, Discord) through the Elo app. On success shows "Enviado" via
  * [onStatus] and returns to the conversation; on failure reports the reason.
  */
 export function sendReply(page, messageBuilder, key, text, onStatus) {

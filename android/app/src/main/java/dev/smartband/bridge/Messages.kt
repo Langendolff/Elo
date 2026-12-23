@@ -14,7 +14,7 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * Conversations of messaging apps (WhatsApp, Telegram) as seen through their
+ * Conversations of messaging apps (WhatsApp, Telegram, Instagram, Discord) as seen through their
  * notifications (no unofficial clients, so no ban risk). Every supported app
  * posts Android's standard MessagingStyle notification with an inline reply
  * action, so one reader serves them all. Replies go through the notification's
@@ -29,12 +29,19 @@ object Messages {
     private const val MAX_CHATS = 30
     private const val MAX_MESSAGES = 40
 
-    /** A supported messaging app. [id] goes to the band and prefixes chat keys. */
-    class App(val id: String, val label: String, val packages: Set<String>)
+    /**
+     * A supported messaging app. [id] goes to the band and prefixes chat keys.
+     * [chatsOnly]: the app also posts non-chat notifications with a reply box
+     * (Instagram comments, Discord mentions in feeds), so only MessagingStyle
+     * notifications count as conversations.
+     */
+    class App(val id: String, val label: String, val packages: Set<String>, val chatsOnly: Boolean = false)
 
     val APPS = listOf(
         App("wa", "WhatsApp", setOf("com.whatsapp", "com.whatsapp.w4b")),
         App("tg", "Telegram", setOf("org.telegram.messenger", "org.telegram.messenger.web")),
+        App("ig", "Instagram", setOf("com.instagram.android"), chatsOnly = true),
+        App("dc", "Discord", setOf("com.discord"), chatsOnly = true),
     )
     private fun appOf(pkg: String) = APPS.firstOrNull { pkg in it.packages }
 
@@ -108,6 +115,7 @@ object Messages {
             a.remoteInputs?.any { it.allowFreeFormInput } == true
         }
         if (messages == null && replyAction == null) return // not a conversation
+        if (messages == null && app.chatsOnly) return // a like, comment or mention
 
         val self = selfName(ex)
         val group = ex.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION,
