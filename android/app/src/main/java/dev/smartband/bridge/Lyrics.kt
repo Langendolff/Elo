@@ -216,7 +216,8 @@ class Lyrics(private val context: Context) {
                 pos += 4
                 return v
             }
-            pos += u32() // vendor string
+            val vendorLen = u32() // read first: `pos += u32()` would use the stale pos
+            pos += vendorLen
             val count = u32()
             val out = HashMap<String, String>()
             repeat(count) {
