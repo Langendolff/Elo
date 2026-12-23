@@ -112,3 +112,9 @@ Depois, leia o QR code no app Zepp. Cada app tem um App ID registrado no console
 - Várias navegações seguidas empilham páginas e podem travar a pulseira. Por isso existe o `utils/nav.js`, que ignora toques repetidos.
 - Capas de álbum funcionam como TGA de 256 cores escrito pelo app em tempo de execução.
 - Apps de desenvolvedor aparecem como "NULL" na lista de apps do Zepp. É normal.
+
+## Licença
+
+[GPLv3](LICENSE). Quem distribuir uma versão modificada precisa publicar o código dela sob a mesma licença.
+
+`android/osmand-api/` é código do [OsmAnd](https://github.com/osmandapp/OsmAnd) e segue a licença do OsmAnd. "Claude" e o mascote usado no ícone do app Claude são marcas da Anthropic. Este é um projeto pessoal, sem ligação com a Anthropic, a Zepp/Amazfit, o WhatsApp ou o OsmAnd.
