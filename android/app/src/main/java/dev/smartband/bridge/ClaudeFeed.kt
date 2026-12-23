@@ -26,6 +26,15 @@ class ClaudeFeed(private val context: Context) {
     /** Shared secret the PC must send in the X-Pulso-Token header. */
     val token: String = loadOrCreateToken()
 
+    /** Questions and permission requests waiting for an answer from the band. */
+    private val asks = LinkedHashMap<Long, JSONObject>()
+    private var nextAskId = 1L
+
+    /** When on, hooks on the PC wait for the band to answer; off = answer on the PC. */
+    @Volatile var remote: Boolean =
+        context.getSharedPreferences("pulso", Context.MODE_PRIVATE).getBoolean("remote", false)
+        private set
+
     init {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
@@ -50,7 +59,8 @@ class ClaudeFeed(private val context: Context) {
         events += e
         while (events.size > MAX_EVENTS) events.removeAt(0)
         save()
-        notify(e)
+        // A pending ask already raised its own notification; don't buzz twice.
+        if (!(e.optString("kind") == "permission" && pendingAsk() != null)) notify(e)
         return e
     }
 
@@ -64,7 +74,78 @@ class ClaudeFeed(private val context: Context) {
         save()
     }
 
+    /**
+     * A permission request or question from a Claude Code hook. Returns
+     * {wait:false} when remote answering is off, so the hook falls back to the PC.
+     */
+    @Synchronized
+    fun createAsk(input: JSONObject): JSONObject {
+        expireAsks()
+        if (!remote) return JSONObject().put("wait", false)
+        val a = JSONObject()
+            .put("id", nextAskId++)
+            .put("ts", System.currentTimeMillis())
+            .put("type", input.optString("type", "permission"))
+            .put("project", input.optString("project", "").take(60))
+            .put("tool", input.optString("tool", "").take(60))
+            .put("summary", input.optString("summary", "").take(1500))
+            .put("questions", input.optJSONArray("questions") ?: JSONArray())
+            .put("state", "pending")
+        asks[a.getLong("id")] = a
+        while (asks.size > 20) asks.remove(asks.keys.first())
+        notifyAsk(a)
+        return JSONObject().put("wait", true).put("id", a.getLong("id"))
+    }
+
+    @Synchronized
+    fun askState(id: Long): JSONObject {
+        expireAsks()
+        val a = asks[id] ?: return JSONObject().put("state", "unknown")
+        return JSONObject().put("state", a.optString("state")).put("answer", a.optString("answer", ""))
+    }
+
+    /** The hook gave up (timeout, or Claude Code moved on). */
+    @Synchronized
+    fun cancelAsk(id: Long) {
+        val a = asks[id] ?: return
+        if (a.optString("state") == "pending") a.put("state", "cancelled")
+        cancelAskNotification(id)
+    }
+
     // ------------------------------------------------------------ to the band
+
+    @Synchronized
+    fun pendingJson(): JSONObject {
+        expireAsks()
+        return JSONObject()
+            .put("now", System.currentTimeMillis())
+            .put("remote", remote)
+            .put("ask", pendingAsk() ?: JSONObject.NULL)
+    }
+
+    /** [value]: "allow" / "deny" / "pc" for permissions, JSON answers or "pc" for questions. */
+    @Synchronized
+    fun reply(id: Long, value: String): Boolean {
+        val a = asks[id] ?: return false
+        if (a.optString("state") != "pending") return false
+        a.put("state", "answered").put("answer", value.take(4000))
+        cancelAskNotification(id)
+        return true
+    }
+
+    fun setRemote(on: Boolean) {
+        remote = on
+        context.getSharedPreferences("pulso", Context.MODE_PRIVATE).edit().putBoolean("remote", on).apply()
+    }
+
+    private fun pendingAsk(): JSONObject? = asks.values.firstOrNull { it.optString("state") == "pending" }
+
+    private fun expireAsks() {
+        val limit = System.currentTimeMillis() - ASK_TTL_MS
+        for (a in asks.values) {
+            if (a.optString("state") == "pending" && a.optLong("ts") < limit) a.put("state", "expired")
+        }
+    }
 
     /** Newest first; texts trimmed to [maxText] so lists stay small over Bluetooth. */
     @Synchronized
@@ -115,6 +196,28 @@ class ClaudeFeed(private val context: Context) {
             .notify(NOTIFY_BASE + (e.optLong("id") % 50).toInt(), n)
     }
 
+    private fun notifyAsk(a: JSONObject) {
+        val label = if (a.optString("type") == "question") "Claude pergunta" else "Claude pede permissão"
+        val project = a.optString("project")
+        val text = if (a.optString("type") == "question") {
+            val qs = a.optJSONArray("questions") ?: JSONArray()
+            if (qs.length() > 0) qs.getJSONObject(0).optString("question") else ""
+        } else listOf(a.optString("tool"), a.optString("summary")).filter { it.isNotBlank() }.joinToString(": ")
+        val n = Notification.Builder(context, CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setContentTitle(if (project.isNotBlank()) "$label · $project" else label)
+            .setContentText(("Abra o app Claude na pulseira. " + text).take(200))
+            .setStyle(Notification.BigTextStyle().bigText(("Abra o app Claude na pulseira.\n" + text).take(1000)))
+            .setAutoCancel(true)
+            .build()
+        context.getSystemService(NotificationManager::class.java)
+            .notify(ASK_NOTIFY_BASE + (a.optLong("id") % 50).toInt(), n)
+    }
+
+    private fun cancelAskNotification(id: Long) {
+        context.getSystemService(NotificationManager::class.java).cancel(ASK_NOTIFY_BASE + (id % 50).toInt())
+    }
+
     private fun load() {
         try {
             if (!store.exists()) return
@@ -152,6 +255,8 @@ class ClaudeFeed(private val context: Context) {
         private const val TAG = "BandBridge"
         private const val CHANNEL = "claude"
         private const val NOTIFY_BASE = 1000
+        private const val ASK_NOTIFY_BASE = 1100
+        private const val ASK_TTL_MS = 15 * 60 * 1000L
         private const val MAX_EVENTS = 30
         private const val MAX_TEXT = 4000
         const val LAN_PORT = 8766

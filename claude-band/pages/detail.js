@@ -46,7 +46,7 @@ Page({
   draw(e) {
     hmUI.deleteWidget(this.state.message);
     const k = kindOf(e.kind);
-    let y = 14;
+    let y = 30; // below the rounded top edge
     hmUI.createWidget(hmUI.widget.TEXT, {
       x: 10, y, w: W - 20, h: 22,
       color: k.color, text_size: 16,

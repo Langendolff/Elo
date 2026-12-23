@@ -16,18 +16,18 @@ const BTN_PRESSED = 0x48484a;
 // Layout, top to bottom (screen is 194 x 368).
 const COVER = 112; // multiple of 16; tap it to open the lyrics
 const COVER_X = Math.floor((W - COVER) / 2);
-const COVER_Y = 22;
-const TITLE_Y = 138;
-const ARTIST_Y = 182;
+const COVER_Y = 34; // clear of the Band 7's rounded top edge
+const TITLE_Y = 148;
+const ARTIST_Y = 192;
 const BAR_X = 12;
 const BAR_W = W - 24;
-const BAR_Y = 214;
+const BAR_Y = 222;
 const BAR_H = 6;
-const CTRL_Y = 244;
+const CTRL_Y = 250;
 const VOL_Y = 304;
 const VOL_BAR_X = 62;
 const VOL_BAR_W = W - 2 * VOL_BAR_X;
-const HINT_Y = 346;
+const HINT_Y = 344;
 
 // How often to ask the phone for fresh status (seconds). Between polls the
 // position is extrapolated locally, so the bar moves without Bluetooth traffic.
@@ -92,7 +92,7 @@ Page({
     w.cover = null;
 
     w.info = hmUI.createWidget(hmUI.widget.TEXT, {
-      x: 4, y: 2, w: W - 8, h: 18,
+      x: 4, y: 14, w: W - 8, h: 18,
       color: 0x777777, text_size: 12,
       align_h: hmUI.align.CENTER_H, align_v: hmUI.align.CENTER_V,
       text: "",

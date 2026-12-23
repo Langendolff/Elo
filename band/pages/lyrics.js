@@ -14,11 +14,11 @@ const SOURCE_LABEL = { file: "do arquivo", lrc: "arquivo .lrc", lrclib: "LRCLIB"
 // Karaoke layout: 2 lines before, the current line, 2 lines after.
 // Each slot shrinks its font (sizes, largest first) until the line fits whole.
 const SLOTS = [
-  { y: 20, h: 44, sizes: [15, 13, 12], color: 0x555555 },
-  { y: 68, h: 54, sizes: [17, 15, 13, 12], color: 0x888888 },
-  { y: 126, h: 118, sizes: [23, 21, 19, 17, 15, 13], color: 0xffffff },
-  { y: 248, h: 54, sizes: [17, 15, 13, 12], color: 0x888888 },
-  { y: 306, h: 44, sizes: [15, 13, 12], color: 0x555555 },
+  { y: 32, h: 44, sizes: [15, 13, 12], color: 0x555555 },
+  { y: 80, h: 54, sizes: [17, 15, 13, 12], color: 0x888888 },
+  { y: 138, h: 118, sizes: [23, 21, 19, 17, 15, 13], color: 0xffffff },
+  { y: 260, h: 54, sizes: [17, 15, 13, 12], color: 0x888888 },
+  { y: 318, h: 44, sizes: [15, 13, 12], color: 0x555555 },
 ];
 
 function now() {

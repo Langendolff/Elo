@@ -59,9 +59,14 @@ class BridgeService : Service() {
     /** Requests from the PC. Only Claude endpoints, and only with the right token. */
     private fun routeLan(req: HttpRequest): HttpResponse {
         if (req.headers["x-pulso-token"] != claude.token) return HttpResponse.error(401, "bad token")
+        val id = req.query["id"]?.toLongOrNull() ?: -1
         return when {
             req.path == "/claude/ping" -> HttpResponse.json("""{"ok":true}""")
+            req.path == "/claude/answer" -> HttpResponse.json(claude.askState(id).toString())
             req.method != "POST" -> HttpResponse.error(400, "POST expected")
+            req.path == "/claude/ask" ->
+                HttpResponse.json(claude.createAsk(org.json.JSONObject(req.bodyText)).toString())
+            req.path == "/claude/cancel" -> { claude.cancelAsk(id); HttpResponse.json("""{"ok":true}""") }
             req.path == "/claude/event" ->
                 HttpResponse.json(claude.addEvent(org.json.JSONObject(req.bodyText)).toString())
             req.path == "/claude/usage" -> {
@@ -124,6 +129,14 @@ class BridgeService : Service() {
             ?.let { HttpResponse.json(it.toString()) } ?: HttpResponse.error(404, "no such event")
         "/claude/usage" -> HttpResponse.json(claude.usageJson().toString())
         "/claude/clear" -> { claude.clear(); HttpResponse.json("""{"ok":true}""") }
+        "/claude/pending" -> HttpResponse.json(claude.pendingJson().toString())
+        "/claude/reply" -> {
+            val ok = claude.reply(q["id"]?.toLongOrNull() ?: -1, q["value"] ?: "")
+            if (ok) HttpResponse.json("""{"ok":true}""") else HttpResponse.error(409, "pergunta expirou")
+        }
+        "/claude/remote" -> {
+            claude.setRemote(q["on"] == "1"); HttpResponse.json(claude.pendingJson().toString())
+        }
         else -> HttpResponse.error(404, "unknown path $path")
     }
 

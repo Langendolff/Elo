@@ -7,7 +7,7 @@ const { messageBuilder } = getApp()._options.globalData;
 
 const W = DEVICE_WIDTH; // 194 on Band 7
 const PAGE = 20;
-const TOP = 56; // first row below the header
+const TOP = 72; // first row below the header
 const ROW_H = 62;
 const ROW_GAP = 6;
 const BG = 0x1c1c1e;
@@ -57,7 +57,7 @@ Page({
 
   buildPage() {
     hmUI.createWidget(hmUI.widget.TEXT, {
-      x: 8, y: 12, w: W - 16, h: 36,
+      x: 8, y: 28, w: W - 16, h: 36,
       color: ACCENT, text_size: 22,
       align_h: hmUI.align.CENTER_H, align_v: hmUI.align.CENTER_V,
       text_style: hmUI.text_style.ELLIPSIS,

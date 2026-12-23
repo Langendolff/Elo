@@ -75,6 +75,52 @@ def render_prompt(size, ss=4):
     return finish(acc, size, ss)
 
 
+# "Bip": an original pixel robot mascot for the Claude band app.
+BOT = [
+    "......TT......",
+    "......TT......",
+    ".......S......",
+    "...BBBBBBBB...",
+    "..BBBBBBBBBB..",
+    "..BBEEBBEEBB..",
+    "..BBEEBBEEBB..",
+    "..BBBBBBBBBB..",
+    "..BBBMMMMBBB..",
+    "...BBBBBBBB...",
+    ".HH.BBBBBB.HH.",
+    "..HBBBBBBBBH..",
+    "...BB....BB...",
+    "...BB....BB...",
+]
+BOT_COLORS = {"T": (79, 209, 197), "S": (150, 150, 150), "B": (240, 178, 60),
+              "E": (28, 28, 30), "M": (176, 112, 30), "H": (214, 150, 46)}
+
+
+def render_bot(size, ss=4):
+    """Dark disc with the pixel robot centred on it."""
+    n = size * ss
+    top, bottom = (58, 58, 60), (28, 28, 30)
+    grid = len(BOT)
+    cell = 0.56 / grid  # robot spans 56% of the icon
+    x0 = y0 = 0.5 - cell * grid / 2
+    acc = [[0, 0, 0, 0] for _ in range(size * size)]
+    for py in range(n):
+        v = (py + 0.5) / n
+        for px in range(n):
+            u = (px + 0.5) / n
+            if (u - 0.5) ** 2 + (v - 0.5) ** 2 > 0.25:
+                continue
+            col = [top[i] + (bottom[i] - top[i]) * v for i in range(3)]
+            gx, gy = int((u - x0) / cell), int((v - y0) / cell)
+            if 0 <= gx < grid and 0 <= gy < grid and u >= x0 and v >= y0:
+                ch = BOT[gy][gx]
+                if ch in BOT_COLORS:
+                    col = list(BOT_COLORS[ch])
+            a = acc[(py // ss) * size + px // ss]
+            a[0] += col[0]; a[1] += col[1]; a[2] += col[2]; a[3] += 1
+    return finish(acc, size, ss)
+
+
 def finish(acc, size, ss):
     k = ss * ss
     rows = b""
@@ -87,7 +133,8 @@ def finish(acc, size, ss):
     return rows
 
 
-STYLES = {"bars": lambda s: render_bars(s), "prompt": lambda s: render_prompt(s)}
+STYLES = {"bars": lambda s: render_bars(s), "prompt": lambda s: render_prompt(s),
+          "bot": lambda s: render_bot(s)}
 
 
 def write_png(path, size, style="bars"):
@@ -99,7 +146,7 @@ def write_png(path, size, style="bars"):
             + chunk(b"IEND", b""))
     open(path, "wb").write(data)
 
-# usage: make_icon.py out.png:96[:style] ...   (styles: bars = Pulso, prompt = Claude)
+# usage: make_icon.py out.png:96[:style] ...   (styles: bars = Pulso, bot = Claude app, prompt = old Claude icon)
 for arg in sys.argv[1:]:
     parts = arg.split(":")
     path, size = parts[0], int(parts[1])

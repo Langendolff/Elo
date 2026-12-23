@@ -26,7 +26,8 @@
         "page": {
           "pages": [
             "pages/index",
-            "pages/detail"
+            "pages/detail",
+            "pages/ask"
           ]
         },
         "app-side": {

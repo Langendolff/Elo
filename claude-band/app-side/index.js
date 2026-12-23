@@ -15,6 +15,9 @@ const ROUTES = {
   EVENT: (p) => "/claude/event?id=" + encodeURIComponent(p.id),
   USAGE: () => "/claude/usage",
   CLEAR: () => "/claude/clear",
+  PENDING: () => "/claude/pending",
+  REPLY: (p) => "/claude/reply?id=" + encodeURIComponent(p.id) + "&value=" + encodeURIComponent(p.value),
+  REMOTE: (p) => "/claude/remote?on=" + (p.on ? 1 : 0),
 };
 
 AppSideService({
