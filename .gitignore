@@ -1,0 +1,17 @@
+# Zepp OS
+band/node_modules/
+band/dist/
+band/.zeus/
+
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.kotlin/
+
+# Editors / OS
+.idea/
+.vscode/
+*.iml
+.DS_Store

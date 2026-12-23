@@ -1,0 +1,42 @@
+import { MessageBuilder } from "../shared/message";
+
+// The Android bridge app (BandBridge) listens here, on the phone itself.
+const BRIDGE = "http://127.0.0.1:8765";
+
+const messageBuilder = new MessageBuilder();
+
+async function bridgeGet(path) {
+  const res = await fetch({ url: BRIDGE + path, method: "GET" });
+  return typeof res.body === "string" ? JSON.parse(res.body) : res.body;
+}
+
+// Device-side method name -> bridge path.
+const ROUTES = {
+  STATUS: () => "/status",
+  HEALTH: () => "/health",
+  CONTROL: (p) => "/control/" + p.action,
+};
+
+AppSideService({
+  onInit() {
+    messageBuilder.listen(() => {});
+
+    messageBuilder.on("request", async (ctx) => {
+      const req = messageBuilder.buf2Json(ctx.request.payload);
+      const route = ROUTES[req.method];
+      if (!route) {
+        ctx.response({ data: { error: "unknown method " + req.method } });
+        return;
+      }
+      try {
+        const result = await bridgeGet(route(req.params || {}));
+        ctx.response({ data: { result } });
+      } catch (e) {
+        // Most likely the bridge app is not running, or loopback HTTP is blocked.
+        ctx.response({ data: { error: "bridge: " + String(e) } });
+      }
+    });
+  },
+  onRun() {},
+  onDestroy() {},
+});
