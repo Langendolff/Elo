@@ -52,5 +52,19 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+
+        <!-- Rolê: short-video remote (gestures on Shorts / Reels / TikTok). -->
+        <service
+            android:name=".VideoRemoteService"
+            android:label="@string/remote_label"
+            android:exported="true"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/remote_service" />
+        </service>
     </application>
 </manifest>

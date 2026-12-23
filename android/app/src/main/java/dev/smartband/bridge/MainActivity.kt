@@ -46,7 +46,7 @@ class MainActivity : Activity() {
     private val amber = Color.parseColor("#FFB020")
     private val red = Color.parseColor("#FF5A5F")
 
-    private enum class Screen { HOME, PULSO, CLAUDE, RECADO }
+    private enum class Screen { HOME, PULSO, CLAUDE, RECADO, ROLE }
 
     private var screen = Screen.HOME
     private lateinit var scroll: ScrollView
@@ -108,6 +108,7 @@ class MainActivity : Activity() {
             Screen.PULSO -> buildPulso(content)
             Screen.CLAUDE -> buildClaude(content)
             Screen.RECADO -> buildRecado(content)
+            Screen.ROLE -> buildRole(content)
         }
         scroll.removeAllViews()
         scroll.addView(content)
@@ -160,6 +161,8 @@ class MainActivity : Activity() {
         c.addView(appCard(R.drawable.app_claude, "Claude", "Avisos e uso do Claude Code", Screen.CLAUDE, ::claudeState))
         c.addView(space(10))
         c.addView(appCard(R.drawable.app_recado, "Recado", "Conversas do WhatsApp", Screen.RECADO, ::recadoState))
+        c.addView(space(10))
+        c.addView(appCard(R.drawable.app_role, "Rolê", "Controle de vídeos curtos", Screen.ROLE, ::roleState))
 
         c.addView(sectionTitle("Elo"))
         c.addView(cardOf(
@@ -399,7 +402,37 @@ class MainActivity : Activity() {
         ))
     }
 
+    private fun buildRole(c: LinearLayout) {
+        appHeader(c, R.drawable.app_role, "Rolê", "Controle de vídeos curtos", ::roleState)
+
+        c.addView(sectionTitle("Permissão"))
+        c.addView(cardOf(
+            permissionRow("Controle de vídeos", "Para a pulseira passar e curtir vídeos",
+                ::remoteOk) { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+        ))
+        c.addView(cardOf(
+            label("Em Acessibilidade, abra \"Apps instalados\" (ou \"Serviços baixados\"), toque em " +
+                "\"Elo: controle de vídeos (Rolê)\" e ative. O Android mostra um aviso porque esse tipo de " +
+                "permissão pode ver e tocar na tela; o Elo só a usa no YouTube, Instagram, TikTok e Kwai, " +
+                "e só quando você usa o Rolê na pulseira.", 14f, muted),
+        ))
+
+        c.addView(sectionTitle("Como usar"))
+        c.addView(cardOf(
+            label("Abra os Shorts, Reels ou TikTok no celular e deixe a tela ligada. Na pulseira: deslize " +
+                "para cima para o próximo vídeo e para baixo para o anterior, toque no meio para pausar " +
+                "e em ♥ para curtir.", 14f, muted),
+        ))
+    }
+
     // ------------------------------------------------------------ live state
+
+    private fun remoteOk() = VideoRemoteService.instance != null
+
+    private fun roleState(): Pair<String, Int> = when {
+        !remoteOk() -> "Falta ativar o controle de vídeos" to amber
+        else -> "Pronto para usar" to green
+    }
 
     private fun pulsoState(): Pair<String, Int> {
         val link = BridgeService.link ?: return "Elo parado" to muted

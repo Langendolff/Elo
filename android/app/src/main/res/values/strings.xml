@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Elo</string>
+    <string name="remote_label">Elo: controle de vídeos (Rolê)</string>
+    <string name="remote_description">Deixa a pulseira passar, voltar, pausar e curtir vídeos curtos (Shorts, Reels, TikTok) fazendo gestos na tela. Só age nesses apps e só quando você usa o Rolê na pulseira.</string>
 </resources>

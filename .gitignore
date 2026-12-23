@@ -23,3 +23,6 @@ claude-band/dist/
 # Recado band app
 recado-band/node_modules/
 recado-band/dist/
+role-band/node_modules/
+role-band/dist/
+role-band/.zeus/

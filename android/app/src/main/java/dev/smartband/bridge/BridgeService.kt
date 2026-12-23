@@ -84,6 +84,9 @@ class BridgeService : Service() {
         val q = req.query
         if (path.startsWith("/claude/")) return routeClaude(path, q)
         if (path.startsWith("/wa/")) return routeWhatsApp(path, q)
+        if (path.startsWith("/reels/")) {
+            return HttpResponse.json(VideoRemoteService.handle(path.removePrefix("/reels/"), q).toString())
+        }
         // Lazily retry the browse connection on every request if it dropped.
         if (player.browseState != "connected" && player.browseState != "connecting") player.connect()
         return when {

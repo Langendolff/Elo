@@ -183,6 +183,39 @@ def render_bubble(size, ss=4):
     return finish(acc, size, ss)
 
 
+def render_reels(size, ss=4):
+    """'Rolê': coral disc, a tall white video card over a faded one behind it,
+    and a coral play triangle in the card."""
+    n = size * ss
+    top, bottom = (255, 120, 100), (225, 60, 110)
+    white, faded = (255, 255, 255), (255, 200, 200)
+    acc = [[0, 0, 0, 0] for _ in range(size * size)]
+
+    def rrect(u, v, x0, y0, x1, y1, r):
+        cx = min(max(u, x0 + r), x1 - r)
+        cy = min(max(v, y0 + r), y1 - r)
+        return (u - cx) ** 2 + (v - cy) ** 2 <= r * r
+
+    for py in range(n):
+        v = (py + 0.5) / n
+        for px in range(n):
+            u = (px + 0.5) / n
+            if (u - 0.5) ** 2 + (v - 0.5) ** 2 > 0.25:
+                continue
+            col = [top[i] + (bottom[i] - top[i]) * v for i in range(3)]
+            if rrect(u, v, 0.40, 0.20, 0.70, 0.70, 0.06):
+                col = list(faded)
+            if rrect(u, v, 0.30, 0.28, 0.62, 0.80, 0.07):
+                col = list(white)
+                # play triangle, pointing right
+                tx0, tx1, ty = 0.40, 0.54, 0.54
+                if tx0 <= u <= tx1 and abs(v - ty) <= (tx1 - u) * 0.62:
+                    col = [top[i] + (bottom[i] - top[i]) * v for i in range(3)]
+            a = acc[(py // ss) * size + px // ss]
+            a[0] += col[0]; a[1] += col[1]; a[2] += col[2]; a[3] += 1
+    return finish(acc, size, ss)
+
+
 def finish(acc, size, ss):
     k = ss * ss
     rows = b""
@@ -197,7 +230,7 @@ def finish(acc, size, ss):
 
 STYLES = {"bars": lambda s: render_bars(s), "prompt": lambda s: render_prompt(s),
           "bot": lambda s: render_bot(s), "hub": lambda s: render_hub(s),
-          "bubble": lambda s: render_bubble(s)}
+          "bubble": lambda s: render_bubble(s), "reels": lambda s: render_reels(s)}
 
 
 def write_png(path, size, style="bars"):
@@ -209,7 +242,7 @@ def write_png(path, size, style="bars"):
             + chunk(b"IEND", b""))
     open(path, "wb").write(data)
 
-# usage: make_icon.py out.png:96[:style] ...   (styles: bars = Pulso, hub = Elo bridge, bubble = Recado, bot / prompt = unused alternatives)
+# usage: make_icon.py out.png:96[:style] ...   (styles: bars = Pulso, hub = Elo bridge, bubble = Recado, reels = Rolê, bot / prompt = unused alternatives)
 for arg in sys.argv[1:]:
     parts = arg.split(":")
     path, size = parts[0], int(parts[1])
