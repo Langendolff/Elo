@@ -1,4 +1,8 @@
-# smartband
+<p align="center"><img src="docs/elo.png" width="128" alt="Ícone do Elo"></p>
+
+<h1 align="center">Elo</h1>
+
+<p align="center">O app Android que liga a Amazfit Band 7 ao celular, e os apps da pulseira que dependem dele.</p>
 
 Este repositório tem apps próprios para a **Amazfit Band 7** (Zepp OS 1.0) e o **Elo**, um app Android que liga a pulseira ao celular.
 
@@ -19,13 +23,13 @@ A pulseira não tem internet, GPS nem acesso aos outros apps do celular. Por iss
 
 ## Apps da pulseira
 
-| App | Pasta | Para que serve |
-|---|---|---|
-| **Pulso** | `band/` | Controle de música |
-| **Claude** | `claude-band/` | Avisos e uso do plano do Claude Code; responder pedidos pela pulseira |
-| **Recado** | `recado-band/` | Ler e responder conversas do WhatsApp |
-| **Rolê** | `role-band/` | Controle remoto de vídeos curtos (Shorts, Reels, TikTok) |
-| **Rumo** | `rumo-band/` | Navegação a pé, curva a curva, com o OsmAnd |
+| | App | Pasta | Para que serve |
+|---|---|---|---|
+| <img src="band/assets/band7/icon.png" width="40"> | **Pulso** | `band/` | Controle de música |
+| <img src="claude-band/assets/band7/icon.png" width="40"> | **Claude** | `claude-band/` | Avisos e uso do plano do Claude Code; responder pedidos pela pulseira |
+| <img src="recado-band/assets/band7/icon.png" width="40"> | **Recado** | `recado-band/` | Ler e responder conversas do WhatsApp |
+| <img src="role-band/assets/band7/icon.png" width="40"> | **Rolê** | `role-band/` | Controle remoto de vídeos curtos (Shorts, Reels, TikTok) |
+| <img src="rumo-band/assets/band7/icon.png" width="40"> | **Rumo** | `rumo-band/` | Navegação a pé, curva a curva, com o OsmAnd |
 
 ### Pulso: música
 
