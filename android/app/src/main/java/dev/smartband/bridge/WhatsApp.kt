@@ -64,58 +64,95 @@ object WhatsApp {
         init(context)
         val n = sbn.notification
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        // "Procurando novas mensagens" and other status notifications.
+        if (n.flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_FOREGROUND_SERVICE) != 0) return
         val ex = n.extras
-        val convTitle = ex.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()
-        val title = convTitle ?: ex.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: return
-        val key = n.shortcutId ?: sbn.tag ?: title
+        @Suppress("DEPRECATION")
+        val messages: Array<Parcelable>? = ex.getParcelableArray(Notification.EXTRA_MESSAGES)
+        val replyAction = (n.actions ?: emptyArray()).firstOrNull { a ->
+            a.remoteInputs?.any { it.allowFreeFormInput } == true
+        }
+        if (messages == null && replyAction == null) return // not a conversation
+
+        val self = selfName(ex)
+        val group = ex.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION,
+            ex.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE) != null)
+        val key = n.shortcutId ?: sbn.tag ?: return
         val chat = chats.remove(key) ?: Chat(key)
         chats[key] = chat // move to the end = most recent
-        chat.title = cleanTitle(title)
-        chat.group = ex.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, convTitle != null)
+        chat.group = group
         chat.pkg = sbn.packageName
+        title(ex, messages, self, group)?.let { chat.title = it }
+        if (chat.title.isEmpty()) chat.title = "Conversa"
 
-        val added = mergeMessages(chat, ex)
-        if (added == 0 && chat.messages.isEmpty()) {
-            // No MessagingStyle: fall back to the plain text line.
+        val added = if (messages != null) mergeMessages(chat, messages, self) else 0
+        if (messages == null && chat.messages.isEmpty()) {
             val text = ex.getCharSequence(Notification.EXTRA_TEXT)?.toString()
             if (!text.isNullOrBlank()) addMessage(chat, sbn.postTime, null, text, false)
         }
         chat.unread += added
         chat.updated = System.currentTimeMillis()
 
-        for (a in n.actions ?: emptyArray()) {
-            val inputs = a.remoteInputs
-            if (inputs != null && inputs.any { it.allowFreeFormInput }) chat.reply = a
-            else if (a.semanticAction == Notification.Action.SEMANTIC_ACTION_MARK_AS_READ) chat.markRead = a
-        }
+        if (replyAction != null) chat.reply = replyAction
+        (n.actions ?: emptyArray()).firstOrNull {
+            it.semanticAction == Notification.Action.SEMANTIC_ACTION_MARK_AS_READ
+        }?.let { chat.markRead = it }
         while (chats.size > MAX_CHATS) chats.remove(chats.keys.first())
         save()
     }
 
-    /** WhatsApp drops chat titles like "Ana (2 mensagens)"; keep the name. */
+    /** The phone owner's name as WhatsApp puts it on their own messages. */
+    private fun selfName(ex: Bundle): String? {
+        @Suppress("DEPRECATION")
+        val user = ex.getParcelable<android.app.Person>(Notification.EXTRA_MESSAGING_PERSON)
+        @Suppress("DEPRECATION")
+        return (user?.name ?: ex.getCharSequence(Notification.EXTRA_SELF_DISPLAY_NAME))?.toString()
+    }
+
+    /**
+     * Chat name. Groups: the conversation title. One-to-one: the other person
+     * (WhatsApp puts the owner's own name in the title after a reply).
+     */
+    private fun title(ex: Bundle, messages: Array<Parcelable>?, self: String?, group: Boolean): String? {
+        if (group) ex.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.let { return cleanTitle(it.toString()) }
+        messages?.reversed()?.forEach { p ->
+            val sender = senderOf(p as? Bundle ?: return@forEach)
+            if (sender != null && sender != self) return cleanTitle(sender)
+        }
+        val t = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.let(::cleanTitle)
+        return if (t != null && t != self) t else null
+    }
+
+    private fun senderOf(b: Bundle): String? {
+        @Suppress("DEPRECATION")
+        val person = b.getParcelable<android.app.Person>("sender_person")
+        return (person?.name ?: b.getCharSequence("sender"))?.toString()
+    }
+
+    /** WhatsApp titles like "Ana (2 mensagens)"; keep the name. */
     private fun cleanTitle(t: String) = t.replace(Regex("""\s*\(\d+ \S+\)$"""), "")
 
-    private fun mergeMessages(chat: Chat, ex: Bundle): Int {
-        @Suppress("DEPRECATION")
-        val arr: Array<Parcelable> = ex.getParcelableArray(Notification.EXTRA_MESSAGES) ?: return 0
+    private fun mergeMessages(chat: Chat, arr: Array<Parcelable>, self: String?): Int {
         var added = 0
         for (p in arr) {
             val b = p as? Bundle ?: continue
             val text = b.getCharSequence("text")?.toString() ?: continue
-            val ts = b.getLong("time")
-            @Suppress("DEPRECATION")
-            val person = b.getParcelable<android.app.Person>("sender_person")
-            val sender = (person?.name ?: b.getCharSequence("sender"))?.toString()
-            if (addMessage(chat, ts, sender, text, sender == null)) added++
+            val sender = senderOf(b)
+            val me = sender == null || sender == self
+            if (addMessage(chat, b.getLong("time"), if (me) null else sender, text, me)) added++
         }
         return added
     }
 
     private fun addMessage(chat: Chat, ts: Long, sender: String?, text: String, me: Boolean): Boolean {
-        val dup = chat.messages.any {
-            it.optLong("ts") == ts && it.optString("text") == text
+        val dup = chat.messages.firstOrNull {
+            it.optString("text") == text && (it.optLong("ts") == ts ||
+                (me && it.optBoolean("me") && Math.abs(it.optLong("ts") - ts) < 5 * 60_000))
         }
-        if (dup) return false
+        if (dup != null) {
+            if (me) dup.put("ts", ts) // keep WhatsApp's time for our own reply
+            return false
+        }
         chat.messages += JSONObject()
             .put("ts", ts).put("sender", sender ?: "").put("text", text.take(2000)).put("me", me)
         chat.messages.sortBy { it.optLong("ts") }
