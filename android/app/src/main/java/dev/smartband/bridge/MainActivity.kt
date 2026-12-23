@@ -9,8 +9,11 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 
 class MainActivity : Activity() {
 
@@ -41,11 +44,39 @@ class MainActivity : Activity() {
                 }
             })
             addView(Button(context).apply {
-                text = "Acesso a notificações (opcional)"
+                text = "Acesso a notificações (WhatsApp)"
                 setOnClickListener { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
             })
+            addView(TextView(context).apply {
+                textSize = 16f
+                setPadding(0, pad, 0, 0)
+                text = "Respostas prontas do Recado (uma por linha):"
+            })
+            val replies = EditText(context).apply {
+                minLines = 6
+                gravity = Gravity.TOP or Gravity.START
+                setText(currentReplies().joinToString("\n"))
+            }
+            addView(replies, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(Button(context).apply {
+                text = "Salvar respostas"
+                setOnClickListener {
+                    val lines = replies.text.toString().split("\n").map { it.trim() }.filter { it.isNotEmpty() }
+                    getSharedPreferences("pulso", MODE_PRIVATE).edit()
+                        .putString("wa_replies", lines.joinToString("\n")).apply()
+                    Toast.makeText(context, "${lines.size} respostas salvas", Toast.LENGTH_SHORT).show()
+                }
+            })
+            addView(Button(context).apply {
+                text = "Restaurar respostas padrão"
+                setOnClickListener {
+                    getSharedPreferences("pulso", MODE_PRIVATE).edit().remove("wa_replies").apply()
+                    replies.setText(WhatsApp.DEFAULT_REPLIES.joinToString("\n"))
+                }
+            })
         }
-        setContentView(layout)
+        setContentView(ScrollView(this).apply { addView(layout) })
 
         val wanted = arrayOf(Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.READ_MEDIA_AUDIO)
             .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
@@ -57,6 +88,10 @@ class MainActivity : Activity() {
         super.onResume()
         refresh()
     }
+
+    private fun currentReplies(): List<String> =
+        getSharedPreferences("pulso", MODE_PRIVATE).getString("wa_replies", null)
+            ?.split("\n")?.filter { it.isNotBlank() } ?: WhatsApp.DEFAULT_REPLIES
 
     private fun startBridge() {
         startForegroundService(Intent(this, BridgeService::class.java))

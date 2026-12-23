@@ -19,3 +19,7 @@ android/.kotlin/
 # Claude band app
 claude-band/node_modules/
 claude-band/dist/
+
+# Recado band app
+recado-band/node_modules/
+recado-band/dist/

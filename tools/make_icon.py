@@ -152,6 +152,37 @@ def render_hub(size, ss=4):
     return finish(acc, size, ss)
 
 
+def render_bubble(size, ss=4):
+    """'Recado': indigo disc with a white speech bubble holding three dots."""
+    n = size * ss
+    top, bottom = (110, 120, 255), (70, 60, 200)
+    white, ink = (255, 255, 255), (90, 90, 230)
+    acc = [[0, 0, 0, 0] for _ in range(size * size)]
+    bx0, by0, bx1, by1, r = 0.24, 0.28, 0.76, 0.64, 0.12
+    for py in range(n):
+        v = (py + 0.5) / n
+        for px in range(n):
+            u = (px + 0.5) / n
+            if (u - 0.5) ** 2 + (v - 0.5) ** 2 > 0.25:
+                continue
+            col = [top[i] + (bottom[i] - top[i]) * v for i in range(3)]
+            # rounded rectangle
+            cx = min(max(u, bx0 + r), bx1 - r)
+            cy = min(max(v, by0 + r), by1 - r)
+            inside = (u - cx) ** 2 + (v - cy) ** 2 <= r * r
+            # tail at the bottom left
+            if 0.64 <= v <= 0.76 and 0.32 <= u <= 0.32 + (0.76 - v) * 1.2:
+                inside = True
+            if inside:
+                col = list(white)
+                for dx in (0.38, 0.50, 0.62):
+                    if (u - dx) ** 2 + (v - 0.46) ** 2 <= 0.045 ** 2:
+                        col = list(ink)
+            a = acc[(py // ss) * size + px // ss]
+            a[0] += col[0]; a[1] += col[1]; a[2] += col[2]; a[3] += 1
+    return finish(acc, size, ss)
+
+
 def finish(acc, size, ss):
     k = ss * ss
     rows = b""
@@ -165,7 +196,8 @@ def finish(acc, size, ss):
 
 
 STYLES = {"bars": lambda s: render_bars(s), "prompt": lambda s: render_prompt(s),
-          "bot": lambda s: render_bot(s), "hub": lambda s: render_hub(s)}
+          "bot": lambda s: render_bot(s), "hub": lambda s: render_hub(s),
+          "bubble": lambda s: render_bubble(s)}
 
 
 def write_png(path, size, style="bars"):
@@ -177,7 +209,7 @@ def write_png(path, size, style="bars"):
             + chunk(b"IEND", b""))
     open(path, "wb").write(data)
 
-# usage: make_icon.py out.png:96[:style] ...   (styles: bars = Pulso, hub = Elo bridge, bot / prompt = unused alternatives)
+# usage: make_icon.py out.png:96[:style] ...   (styles: bars = Pulso, hub = Elo bridge, bubble = Recado, bot / prompt = unused alternatives)
 for arg in sys.argv[1:]:
     parts = arg.split(":")
     path, size = parts[0], int(parts[1])
