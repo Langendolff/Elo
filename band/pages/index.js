@@ -12,13 +12,42 @@ const BTN_PRESSED = 0x48484a;
 // Progress bar geometry.
 const BAR_X = 12;
 const BAR_W = W - 24;
-const BAR_Y = 150;
+const BAR_Y = 170;
 const BAR_H = 6;
 
 // How often to ask the phone for fresh status (seconds). Between polls the
 // position is extrapolated locally, so the bar moves without Bluetooth traffic.
 const POLL_PLAYING = 10;
 const POLL_PAUSED = 15;
+
+// Album cover: 80x80 device-format image fetched from the bridge.
+const COVER = 80;
+const COVER_X = Math.floor((W - COVER) / 2);
+const COVER_Y = 8;
+
+const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+function base64ToBytes(str) {
+  const lookup = {};
+  for (let i = 0; i < B64.length; i++) lookup[B64[i]] = i;
+  const clean = str.replace(/=+$/, "");
+  const out = new Uint8Array(Math.floor((clean.length * 3) / 4));
+  let o = 0;
+  for (let i = 0; i < clean.length; i += 4) {
+    const a = lookup[clean[i]], b = lookup[clean[i + 1]];
+    const c = lookup[clean[i + 2]], d = lookup[clean[i + 3]];
+    out[o++] = (a << 2) | (b >> 4);
+    if (c !== undefined) out[o++] = ((b & 15) << 4) | (c >> 2);
+    if (d !== undefined) out[o++] = ((c & 3) << 6) | d;
+  }
+  return out;
+}
+
+// Files written with hmFS.open land in the app's data dir; IMG resolves paths
+// from the assets dir, so we reach the data dir through ../../data/<APPID>/.
+const APP_HEX = ("00000000" + hmApp.packageInfo().appId.toString(16).toUpperCase()).slice(-8);
+function dataPathForImg(name) {
+  return "../../data/" + APP_HEX + "/" + name;
+}
 
 function now() {
   return Date.now();
@@ -42,21 +71,28 @@ Page({
     stamp: 0,
     mediaKey: "",
     busy: false,
+    coverKey: "",
+    coverSeq: 0,
   },
 
   build() {
     const w = this.state.w;
 
+    w.coverBg = hmUI.createWidget(hmUI.widget.FILL_RECT, {
+      x: COVER_X, y: COVER_Y, w: COVER, h: COVER, radius: 8, color: 0x1c1c1e,
+    });
+    w.cover = null;
+
     w.title = hmUI.createWidget(hmUI.widget.TEXT, {
-      x: 8, y: 34, w: W - 16, h: 66,
-      color: 0xffffff, text_size: 22,
+      x: 8, y: 92, w: W - 16, h: 46,
+      color: 0xffffff, text_size: 19,
       align_h: hmUI.align.CENTER_H, align_v: hmUI.align.CENTER_V,
       text_style: hmUI.text_style.WRAP,
       text: "Conectando...",
     });
     w.artist = hmUI.createWidget(hmUI.widget.TEXT, {
-      x: 8, y: 102, w: W - 16, h: 28,
-      color: 0xaaaaaa, text_size: 18,
+      x: 8, y: 138, w: W - 16, h: 22,
+      color: 0xaaaaaa, text_size: 16,
       align_h: hmUI.align.CENTER_H, align_v: hmUI.align.CENTER_V,
       text_style: hmUI.text_style.ELLIPSIS,
       text: "",
@@ -78,7 +114,7 @@ Page({
 
     const timeText = (x, align) =>
       hmUI.createWidget(hmUI.widget.TEXT, {
-        x, y: BAR_Y + 10, w: 70, h: 20,
+        x, y: BAR_Y + 9, w: 70, h: 18,
         color: 0x888888, text_size: 14,
         align_h: align, align_v: hmUI.align.CENTER_V,
         text: "",
@@ -89,7 +125,7 @@ Page({
     // Transport row.
     const round = (x, text, action) =>
       hmUI.createWidget(hmUI.widget.BUTTON, {
-        x, y: 194, w: 54, h: 54, radius: 27,
+        x, y: 204, w: 54, h: 50, radius: 25,
         text, text_size: 22,
         normal_color: BTN, press_color: BTN_PRESSED,
         click_func: () => this.control(action),
@@ -100,17 +136,18 @@ Page({
 
     const wide = (y, text, url) =>
       hmUI.createWidget(hmUI.widget.BUTTON, {
-        x: 17, y, w: W - 34, h: 46, radius: 23,
+        x: 17, y, w: W - 34, h: 44, radius: 22,
         text, text_size: 21,
         normal_color: ACCENT, press_color: ACCENT_PRESSED,
         click_func: () => hmApp.gotoPage({ url, param: JSON.stringify({}) }),
       });
-    wide(262, "Biblioteca", "pages/browse");
+    wide(264, "Biblioteca", "pages/browse");
     wide(314, "Letra", "pages/lyrics");
 
     w.info = hmUI.createWidget(hmUI.widget.TEXT, {
-      x: 4, y: 8, w: W - 8, h: 22,
-      color: 0x666666, text_size: 14,
+      x: COVER_X + COVER + 4, y: COVER_Y, w: W - COVER_X - COVER - 6, h: COVER,
+      color: 0x666666, text_size: 12,
+      text_style: hmUI.text_style.WRAP,
       align_h: hmUI.align.CENTER_H, align_v: hmUI.align.CENTER_V,
       text: "",
     });
@@ -153,6 +190,11 @@ Page({
         if (key !== this.state.mediaKey) {
           this.state.mediaKey = key;
           this.setTrack(s.title || "(sem título)", s.artist || "");
+        }
+        const coverKey = s.hasArt ? (s.album || "") + "|" + (s.artist || "") + "|" + key : "";
+        if (coverKey !== this.state.coverKey) {
+          this.state.coverKey = coverKey;
+          this.loadCover(coverKey);
         }
         this.info("");
         this.drawProgress();
@@ -236,12 +278,43 @@ Page({
     this.state.playing = playing;
     this.state.toggleDrawn = true;
     this.state.w.toggle.setProperty(hmUI.prop.MORE, {
-      x: 70, y: 194, w: 54, h: 54, radius: 27,
+      x: 70, y: 204, w: 54, h: 50, radius: 25,
       text: playing ? "II" : ">", text_size: 22,
       normal_color: playing ? ACCENT : BTN,
       press_color: playing ? ACCENT_PRESSED : BTN_PRESSED,
       click_func: () => this.control("toggle"),
     });
+  },
+
+  loadCover(key) {
+    if (!key) {
+      this.showCover(null);
+      return;
+    }
+    this.request("ART", { size: COVER })
+      .then((res) => {
+        if (key !== this.state.coverKey) return; // track changed meanwhile
+        const bytes = base64ToBytes(res.data);
+        // Alternate file names so the IMG widget never shows a cached old cover.
+        const name = "cover" + (this.state.coverSeq++ % 2) + ".png";
+        const fd = hmFS.open(name, hmFS.O_CREAT | hmFS.O_RDWR | hmFS.O_TRUNC);
+        hmFS.write(fd, bytes.buffer, 0, bytes.length);
+        hmFS.close(fd);
+        this.showCover(dataPathForImg(name));
+      })
+      .catch((e) => {
+        logger.log("cover failed: " + e);
+        this.showCover(null);
+      });
+  },
+
+  showCover(src) {
+    const w = this.state.w;
+    if (w.cover) {
+      hmUI.deleteWidget(w.cover);
+      w.cover = null;
+    }
+    if (src) w.cover = hmUI.createWidget(hmUI.widget.IMG, { x: COVER_X, y: COVER_Y, src });
   },
 
   setTrack(title, artist) {

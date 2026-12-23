@@ -15,6 +15,7 @@ const ROUTES = {
   STATUS: () => "/status",
   HEALTH: () => "/health",
   LYRICS: () => "/lyrics",
+  ART: (p) => "/art.tga?size=" + (p.size || 80),
   CONTROL: (p) =>
     "/control/" + p.action + (p.id ? "?id=" + encodeURIComponent(p.id) : ""),
   BROWSE: (p) =>

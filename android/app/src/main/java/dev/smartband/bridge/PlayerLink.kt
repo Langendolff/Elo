@@ -211,12 +211,14 @@ class PlayerLink(private val context: Context) {
         return result.get()
     }
 
-    /** Current track artwork as PNG, scaled so its longer side is [size] px. */
-    fun art(size: Int): ByteArray? = onMain {
+    /** Current track artwork as a bitmap, or null. */
+    fun artBitmap(): Bitmap? = onMain {
         val md = controller()?.metadata ?: return@onMain null
-        val bmp = artBitmap(md) ?: artUri(md)?.let { loadUri(it) } ?: return@onMain null
-        png(bmp, size)
+        artBitmap(md) ?: artUri(md)?.let { loadUri(it) }
     }
+
+    /** Current track artwork as PNG, scaled so its longer side is [size] px. */
+    fun art(size: Int): ByteArray? = artBitmap()?.let { png(it, size) }
 
     /** Artwork of a browsed item (album, artist...) as PNG. */
     fun icon(id: String, size: Int): ByteArray? {
