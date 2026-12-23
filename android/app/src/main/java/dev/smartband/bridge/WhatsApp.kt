@@ -162,6 +162,10 @@ object WhatsApp {
 
     // ------------------------------------------------------------ to the band
 
+    /** For the settings screen: (chats, chats that can be answered now). */
+    @Synchronized
+    fun counts(): Pair<Int, Int> = chats.size to chats.values.count { it.reply != null }
+
     @Synchronized
     fun chatsJson(): JSONObject {
         val arr = JSONArray()

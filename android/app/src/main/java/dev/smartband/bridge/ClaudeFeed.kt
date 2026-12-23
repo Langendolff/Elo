@@ -160,6 +160,14 @@ class ClaudeFeed(private val context: Context) {
     @Synchronized
     fun event(id: Long): JSONObject? = events.firstOrNull { it.optLong("id") == id }
 
+    /** For the settings screen: (events kept, five-hour %, weekly %). */
+    @Synchronized
+    fun summary(): Triple<Int, Double?, Double?> = Triple(
+        events.size,
+        usage?.optJSONObject("five_hour")?.optDouble("used_percentage"),
+        usage?.optJSONObject("seven_day")?.optDouble("used_percentage"),
+    )
+
     @Synchronized
     fun usageJson(): JSONObject =
         JSONObject().put("now", System.currentTimeMillis()).put("usage", usage ?: JSONObject.NULL)

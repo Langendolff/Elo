@@ -31,7 +31,7 @@ class BridgeService : Service() {
             .build()
         startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
 
-        player = PlayerLink(this).also { it.connect() }
+        player = PlayerLink(this).also { it.connect(); link = it }
         lyrics = Lyrics(this)
         claude = ClaudeFeed(this).also { feed = it }
         WhatsApp.init(this)
@@ -51,6 +51,7 @@ class BridgeService : Service() {
         lanServer?.stop()
         player.disconnect()
         feed = null
+        link = null
         running = false
         super.onDestroy()
     }
@@ -170,5 +171,7 @@ class BridgeService : Service() {
         @Volatile var running = false
         /** For the settings screen (shows the token and LAN address). */
         @Volatile var feed: ClaudeFeed? = null
+        /** For the settings screen (music connection state). */
+        @Volatile var link: PlayerLink? = null
     }
 }
