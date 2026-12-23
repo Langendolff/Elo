@@ -1,5 +1,6 @@
 import { DEVICE_WIDTH } from "../utils/config/device";
 import { showCrash } from "../utils/crash";
+import { go } from "../utils/nav";
 
 const logger = DeviceRuntimeCore.HmLogger.getLogger("band_remote_browse");
 const { messageBuilder } = getApp()._options.globalData;
@@ -20,6 +21,7 @@ const ACCENT_PRESSED = 0xfeb4a8;
  */
 Page({
   state: {
+    destroyed: false,
     id: "",
     title: "Biblioteca",
     offset: 0,
@@ -41,11 +43,16 @@ Page({
   },
 
   build() {
+    this.state.destroyed = false; // in case the page object is reused
     try {
       this.buildPage();
     } catch (e) {
       showCrash("browse", e);
     }
+  },
+
+  onDestroy() {
+    this.state.destroyed = true;
   },
 
   buildPage() {
@@ -65,11 +72,20 @@ Page({
     this.loadPage();
   },
 
+  /** Like messageBuilder.request, but replies after leaving the page are dropped. */
   request(method, params) {
-    return messageBuilder.request({ method, params }).then((data) => {
-      if (data.error) throw new Error(data.error);
-      if (data.result && data.result.error) throw new Error(data.result.error);
-      return data.result;
+    return new Promise((resolve, reject) => {
+      messageBuilder.request({ method, params }).then(
+        (data) => {
+          if (this.state.destroyed) return;
+          if (data.error) return reject(new Error(data.error));
+          if (data.result && data.result.error) return reject(new Error(data.result.error));
+          resolve(data.result);
+        },
+        (e) => {
+          if (!this.state.destroyed) reject(e);
+        }
+      );
     });
   },
 
@@ -168,15 +184,12 @@ Page({
 
   open(item) {
     if (item.browsable) {
-      hmApp.gotoPage({
-        url: "pages/browse",
-        param: JSON.stringify({ id: item.id, title: item.title }),
-      });
+      go("pages/browse", { id: item.id, title: item.title });
       return;
     }
     if (item.playable) {
       this.request("CONTROL", { action: "playId", id: item.id })
-        .then(() => hmApp.gotoPage({ url: "pages/index", param: JSON.stringify({}) }))
+        .then(() => go("pages/index"))
         .catch((e) => hmUI.showToast({ text: "Erro: " + String(e).slice(0, 30) }));
     }
   },

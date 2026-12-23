@@ -22,7 +22,14 @@ export function coverName(key) {
   return "c" + h.toString(16) + ".png";
 }
 
+function known() {
+  const g = getApp()._options.globalData;
+  if (!g.covers) g.covers = {};
+  return g.covers;
+}
+
 export function hasCover(name) {
+  if (known()[name]) return true;
   try {
     const [st, err] = hmFS.stat(name);
     return err === 0 && st.size > 0;
@@ -33,6 +40,7 @@ export function hasCover(name) {
 
 export function saveCover(name, base64) {
   writeBytes(name, base64ToBytes(base64));
+  known()[name] = true;
   touch(name);
 }
 
@@ -42,6 +50,7 @@ export function touch(name) {
   list.push(name);
   while (list.length > MAX_COVERS) {
     const old = list.shift();
+    delete known()[old];
     try { hmFS.remove(old); } catch (e) { /* already gone */ }
   }
   writeBytes(INDEX, asciiBytes(JSON.stringify(list)));

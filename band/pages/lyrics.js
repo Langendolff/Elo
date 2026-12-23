@@ -27,6 +27,7 @@ function now() {
 
 Page({
   state: {
+    destroyed: false,
     lines: [], // [[ms, text], ...]
     synced: false,
     slots: [],
@@ -43,6 +44,7 @@ Page({
   },
 
   build() {
+    this.state.destroyed = false; // in case the page object is reused
     try {
       this.buildPage();
     } catch (e) {
@@ -63,14 +65,24 @@ Page({
   },
 
   onDestroy() {
+    this.state.destroyed = true;
     if (this.state.tick) timer.stopTimer(this.state.tick);
   },
 
+  /** Like messageBuilder.request, but replies after leaving the page are dropped. */
   request(method, params) {
-    return messageBuilder.request({ method, params }).then((data) => {
-      if (data.error) throw new Error(data.error);
-      if (data.result && data.result.error) throw new Error(data.result.error);
-      return data.result;
+    return new Promise((resolve, reject) => {
+      messageBuilder.request({ method, params }).then(
+        (data) => {
+          if (this.state.destroyed) return;
+          if (data.error) return reject(new Error(data.error));
+          if (data.result && data.result.error) return reject(new Error(data.result.error));
+          resolve(data.result);
+        },
+        (e) => {
+          if (!this.state.destroyed) reject(e);
+        }
+      );
     });
   },
 

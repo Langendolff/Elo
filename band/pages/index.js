@@ -2,6 +2,7 @@ import { DEVICE_WIDTH } from "../utils/config/device";
 import { showCrash } from "../utils/crash";
 import { createFitText } from "../utils/text";
 import { coverName, hasCover, imgPath, saveCover, touch } from "../utils/covers";
+import { go } from "../utils/nav";
 
 const logger = DeviceRuntimeCore.HmLogger.getLogger("band_remote");
 const { messageBuilder } = getApp()._options.globalData;
@@ -45,11 +46,11 @@ function fmt(ms) {
 }
 
 function openLibrary() {
-  hmApp.gotoPage({ url: "pages/browse", param: JSON.stringify({}) });
+  go("pages/browse");
 }
 
 function openLyrics() {
-  hmApp.gotoPage({ url: "pages/lyrics", param: JSON.stringify({}) });
+  go("pages/lyrics");
 }
 
 Page({
@@ -67,9 +68,12 @@ Page({
     volume: 0,
     maxVolume: 0,
     volumeHoldUntil: 0, // ignore polled volume briefly after a local change
+    destroyed: false, // set on leave: late replies must not touch dead widgets
+    timers: [],
   },
 
   build() {
+    this.state.destroyed = false; // in case the page object is reused
     try {
       this.buildPage();
     } catch (e) {
@@ -182,16 +186,29 @@ Page({
   },
 
   onDestroy() {
+    this.state.destroyed = true;
     if (this.state.tick) timer.stopTimer(this.state.tick);
+    this.state.timers.forEach((t) => timer.stopTimer(t));
+    this.state.timers = [];
     if (typeof hmApp.unregisterGestureEvent === "function") hmApp.unregisterGestureEvent();
   },
 
   // ------------------------------------------------------------ data
 
+  /** Resolves only while this page is alive; replies arriving after the user
+   *  left are dropped (never resolved nor rejected). */
   request(method, params) {
-    return messageBuilder.request({ method, params }).then((data) => {
-      if (data.error) throw new Error(data.error);
-      return data.result;
+    return new Promise((resolve, reject) => {
+      messageBuilder.request({ method, params }).then(
+        (data) => {
+          if (this.state.destroyed) return;
+          if (data.error) reject(new Error(data.error));
+          else resolve(data.result);
+        },
+        (e) => {
+          if (!this.state.destroyed) reject(e);
+        }
+      );
     });
   },
 
@@ -238,10 +255,13 @@ Page({
 
   /** Refresh shortly after a command so the player has time to apply it. */
   refreshSoon(delay) {
+    if (this.state.destroyed) return;
     const t = timer.createTimer(delay || 400, 100000, () => {
       timer.stopTimer(t);
-      this.refresh();
+      this.state.timers = this.state.timers.filter((x) => x !== t);
+      if (!this.state.destroyed) this.refresh();
     });
+    this.state.timers.push(t);
   },
 
   onTick() {
