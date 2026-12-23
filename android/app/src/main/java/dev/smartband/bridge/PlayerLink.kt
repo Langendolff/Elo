@@ -51,6 +51,9 @@ class PlayerLink(private val context: Context) {
 
     private val prefs = context.getSharedPreferences("pulso", Context.MODE_PRIVATE)
 
+    /** The phone's own music, for players that don't share their library. */
+    private val local = LocalLibrary(context)
+
     /** Players that refused the browse connection (package -> when); not retried for a while. */
     private val refused = ConcurrentHashMap<String, Long>()
 
@@ -233,6 +236,10 @@ class PlayerLink(private val context: Context) {
     }
 
     fun control(action: String, query: Map<String, String>): JSONObject = onMain {
+        val localId = query["id"]?.takeIf { action == "playId" && it.startsWith("local:track:") }
+        if (localId != null && controller() == null) {
+            return@onMain local.play(localId, null, preferred.takeIf { it != AUTO })
+        }
         val c = controller() ?: return@onMain JSONObject().put("error", "no-controller")
         val t = c.transportControls
         when (action) {
@@ -242,7 +249,13 @@ class PlayerLink(private val context: Context) {
             "next" -> t.skipToNext()
             "prev" -> t.skipToPrevious()
             "seek" -> t.seekTo(query["ms"]?.toLongOrNull() ?: return@onMain err("missing ms"))
-            "playId" -> t.playFromMediaId(query["id"] ?: return@onMain err("missing id"), null)
+            "playId" -> {
+                val id = query["id"] ?: return@onMain err("missing id")
+                if (id.startsWith("local:track:")) {
+                    return@onMain local.play(id, c, preferred.takeIf { it != AUTO })
+                }
+                t.playFromMediaId(id, null)
+            }
             "search" -> t.playFromSearch(query["q"] ?: return@onMain err("missing q"), null)
             // Volume of the output the player uses (media volume for local playback); flags=0: no system UI.
             "volUp" -> c.adjustVolume(android.media.AudioManager.ADJUST_RAISE, 0)
@@ -258,22 +271,37 @@ class PlayerLink(private val context: Context) {
     /** Full child lists, cached briefly so paging through them doesn't re-query the player. */
     private val childCache = ConcurrentHashMap<String, Pair<Long, JSONArray>>()
 
-    /** A slice of a browse node's children. Waits up to 8 s for the player to answer. */
+    /**
+     * A slice of a browse node's children. Without [parentId]: the current
+     * player's library (with the phone library as an extra entry), or the phone
+     * library when the player doesn't share one. Waits up to 8 s for the player.
+     */
     fun browse(parentId: String?, offset: Int, limit: Int): JSONObject {
-        // The band asks for the library of the player being controlled.
-        val current = onMain { controller()?.packageName }
-        if (parentId == null && current != null && !canBrowse(current)) {
-            return err("${label(current)} não deixa outros apps navegarem na biblioteca. " +
-                "Os controles e a letra funcionam normalmente.")
+        if (parentId != null && parentId.startsWith("local:")) {
+            val all = local.children(parentId) ?: return err("Libere a biblioteca de músicas no Elo")
+            return slice(parentId, all, offset, limit)
         }
-        val id = parentId ?: onMain { browser?.takeIf { it.isConnected }?.root }
-            ?: return err(if (browseState == "unsupported" || browseState == "refused")
-                "Este player não deixa navegar pela biblioteca" else "Conectando à biblioteca do player...")
+        val current = onMain { controller()?.packageName }
+        val playerRoot = onMain { browser?.takeIf { it.isConnected }?.root }
+        if (parentId == null && (playerRoot == null || (current != null && !canBrowse(current)))) {
+            return browse(LocalLibrary.ROOT, offset, limit)
+        }
+        val id = parentId ?: playerRoot!!
         val cached = childCache[id]?.takeIf { System.currentTimeMillis() - it.first < CACHE_MS }?.second
-        val all = cached ?: loadChildren(id).let { res ->
+        var all = cached ?: loadChildren(id).let { res ->
             res.optJSONArray("items")?.also { childCache[id] = System.currentTimeMillis() to it }
                 ?: return res
         }
+        if (id == playerRoot) {
+            all = JSONArray(all.toString()).put(JSONObject()
+                .put("id", LocalLibrary.ROOT).put("title", "Biblioteca do celular")
+                .put("subtitle", "Músicas salvas no aparelho")
+                .put("browsable", true).put("playable", false).put("hasIcon", false))
+        }
+        return slice(id, all, offset, limit)
+    }
+
+    private fun slice(id: String, all: JSONArray, offset: Int, limit: Int): JSONObject {
         val page = JSONArray()
         val end = minOf(all.length(), offset + limit)
         for (i in offset.coerceAtLeast(0) until end) page.put(all.get(i))

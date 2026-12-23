@@ -259,7 +259,12 @@ class MainActivity : Activity() {
             permissionRow("Controlar players", "Acesso às notificações: deixa o Pulso ver o que está tocando",
                 ::listenerOk) { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
             divider(),
-            permissionRow("Biblioteca de músicas", "Para achar as letras nos arquivos", {
+            permissionRow("Abrir músicas no player", "Para tocar a Biblioteca do celular em players como o Gramophone",
+                { Settings.canDrawOverlays(this) }) {
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            },
+            divider(),
+            permissionRow("Biblioteca de músicas", "Para a Biblioteca do celular e as letras", {
                 granted(Manifest.permission.READ_MEDIA_AUDIO)
             }) { requestPermissions(arrayOf(Manifest.permission.READ_MEDIA_AUDIO), 2) },
             divider(),
