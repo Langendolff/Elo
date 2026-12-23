@@ -13,7 +13,9 @@ class BridgeService : Service() {
 
     private lateinit var player: PlayerLink
     private lateinit var lyrics: Lyrics
+    private lateinit var claude: ClaudeFeed
     private var server: HttpServer? = null
+    private var lanServer: HttpServer? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -31,7 +33,10 @@ class BridgeService : Service() {
 
         player = PlayerLink(this).also { it.connect() }
         lyrics = Lyrics(this)
-        server = HttpServer(PORT, ::route).also { it.start() }
+        claude = ClaudeFeed(this).also { feed = it }
+        server = HttpServer("127.0.0.1", PORT, ::route).also { it.start() }
+        // Reachable from the local network (the PC), token-protected, Claude endpoints only.
+        lanServer = HttpServer("0.0.0.0", ClaudeFeed.LAN_PORT, ::routeLan).also { it.start() }
         running = true
     }
 
@@ -42,14 +47,35 @@ class BridgeService : Service() {
 
     override fun onDestroy() {
         server?.stop()
+        lanServer?.stop()
         player.disconnect()
+        feed = null
         running = false
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun route(path: String, q: Map<String, String>): HttpResponse {
+    /** Requests from the PC. Only Claude endpoints, and only with the right token. */
+    private fun routeLan(req: HttpRequest): HttpResponse {
+        if (req.headers["x-pulso-token"] != claude.token) return HttpResponse.error(401, "bad token")
+        return when {
+            req.path == "/claude/ping" -> HttpResponse.json("""{"ok":true}""")
+            req.method != "POST" -> HttpResponse.error(400, "POST expected")
+            req.path == "/claude/event" ->
+                HttpResponse.json(claude.addEvent(org.json.JSONObject(req.bodyText)).toString())
+            req.path == "/claude/usage" -> {
+                claude.setUsage(org.json.JSONObject(req.bodyText)); HttpResponse.json("""{"ok":true}""")
+            }
+            else -> HttpResponse.error(404, "unknown path ${req.path}")
+        }
+    }
+
+    /** Requests from the band (through the Zepp side service), loopback only. */
+    private fun route(req: HttpRequest): HttpResponse {
+        val path = req.path
+        val q = req.query
+        if (path.startsWith("/claude/")) return routeClaude(path, q)
         // Lazily retry the browse connection on every request if it dropped.
         if (player.browseState != "connected" && player.browseState != "connecting") player.connect()
         return when {
@@ -87,6 +113,20 @@ class BridgeService : Service() {
         }
     }
 
+    private fun routeClaude(path: String, q: Map<String, String>): HttpResponse = when (path) {
+        "/claude/events" -> HttpResponse.json(
+            claude.listEvents(
+                (q["limit"]?.toIntOrNull() ?: 15).coerceIn(1, 30),
+                (q["text"]?.toIntOrNull() ?: 90).coerceIn(0, 4000),
+            ).toString()
+        )
+        "/claude/event" -> claude.event(q["id"]?.toLongOrNull() ?: -1)
+            ?.let { HttpResponse.json(it.toString()) } ?: HttpResponse.error(404, "no such event")
+        "/claude/usage" -> HttpResponse.json(claude.usageJson().toString())
+        "/claude/clear" -> { claude.clear(); HttpResponse.json("""{"ok":true}""") }
+        else -> HttpResponse.error(404, "unknown path $path")
+    }
+
     private fun png(bytes: ByteArray?) =
         if (bytes == null) HttpResponse.error(404, "no artwork")
         else HttpResponse(200, "image/png", bytes)
@@ -95,5 +135,7 @@ class BridgeService : Service() {
         const val PORT = 8765
         private const val CHANNEL = "bridge"
         @Volatile var running = false
+        /** For the settings screen (shows the token and LAN address). */
+        @Volatile var feed: ClaudeFeed? = null
     }
 }

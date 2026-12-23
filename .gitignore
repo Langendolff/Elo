@@ -15,3 +15,7 @@ android/.kotlin/
 .vscode/
 *.iml
 .DS_Store
+
+# Claude band app
+claude-band/node_modules/
+claude-band/dist/

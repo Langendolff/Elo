@@ -1,7 +1,7 @@
-"""Draws the 'Pulso' app icon: orange gradient disc with five white rounded bars."""
+"""Draws the app icons: 'bars' (Pulso: orange disc, white bars) and 'prompt' (Claude: dark disc, orange >_)."""
 import struct, sys, zlib
 
-def render(size, ss=4):
+def render_bars(size, ss=4):
     n = size * ss
     top, bottom = (255, 122, 89), (232, 69, 60)          # gradient around #FC6950
     bars_h = [0.30, 0.52, 0.70, 0.46, 0.26]             # fraction of diameter
@@ -44,16 +44,65 @@ def render(size, ss=4):
         rows += bytes(row)
     return rows
 
-def write_png(path, size):
+def seg_dist(px, py, ax, ay, bx, by):
+    vx, vy = bx - ax, by - ay
+    t = max(0.0, min(1.0, ((px - ax) * vx + (py - ay) * vy) / (vx * vx + vy * vy)))
+    dx, dy = px - (ax + t * vx), py - (ay + t * vy)
+    return (dx * dx + dy * dy) ** 0.5
+
+
+def render_prompt(size, ss=4):
+    """Dark disc with an orange terminal prompt '>_'."""
+    n = size * ss
+    top, bottom = (58, 58, 60), (28, 28, 30)
+    orange = (217, 119, 87)
+    stroke = 0.075
+    chevron = [(0.30, 0.34, 0.47, 0.50), (0.47, 0.50, 0.30, 0.66)]
+    under = (0.54, 0.66, 0.72, 0.66)
+    acc = [[0, 0, 0, 0] for _ in range(size * size)]
+    for py in range(n):
+        v = (py + 0.5) / n
+        for px in range(n):
+            u = (px + 0.5) / n
+            if (u - 0.5) ** 2 + (v - 0.5) ** 2 > 0.25:
+                continue
+            col = [top[i] + (bottom[i] - top[i]) * v for i in range(3)]
+            d = min([seg_dist(u, v, *c) for c in chevron] + [seg_dist(u, v, *under)])
+            if d <= stroke / 2:
+                col = list(orange)
+            a = acc[(py // ss) * size + px // ss]
+            a[0] += col[0]; a[1] += col[1]; a[2] += col[2]; a[3] += 1
+    return finish(acc, size, ss)
+
+
+def finish(acc, size, ss):
+    k = ss * ss
+    rows = b""
+    for y in range(size):
+        row = bytearray([0])
+        for x in range(size):
+            r, g, b, c = acc[y * size + x]
+            row += bytes([round(r / c), round(g / c), round(b / c), round(255 * c / k)]) if c else bytes(4)
+        rows += bytes(row)
+    return rows
+
+
+STYLES = {"bars": lambda s: render_bars(s), "prompt": lambda s: render_prompt(s)}
+
+
+def write_png(path, size, style="bars"):
     def chunk(t, d):
         return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
     data = (b"\x89PNG\r\n\x1a\n"
             + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0))
-            + chunk(b"IDAT", zlib.compress(render(size), 9))
+            + chunk(b"IDAT", zlib.compress(STYLES[style](size), 9))
             + chunk(b"IEND", b""))
     open(path, "wb").write(data)
 
+# usage: make_icon.py out.png:96[:style] ...   (styles: bars = Pulso, prompt = Claude)
 for arg in sys.argv[1:]:
-    path, size = arg.rsplit(":", 1)
-    write_png(path, int(size))
-    print("wrote", path, size)
+    parts = arg.split(":")
+    path, size = parts[0], int(parts[1])
+    style = parts[2] if len(parts) > 2 else "bars"
+    write_png(path, size, style)
+    print("wrote", path, size, style)
