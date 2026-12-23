@@ -60,7 +60,8 @@ Page({
     y += 32;
     replies.forEach((text) => {
       const h = Math.max(44, measureHeight(text, 16, W - 52) + 16);
-      const tap = () => this.send(text);
+      // Defer: the tap handler must not delete its own widget (freezes the band).
+      const tap = () => timer.createTimer(30, 0, () => this.send(text));
       this.state.widgets.push(hmUI.createWidget(hmUI.widget.BUTTON, {
         x: 6, y, w: W - 12, h, radius: 14, text: "",
         normal_color: 0x2c2c2e, press_color: 0x48484a, click_func: tap,

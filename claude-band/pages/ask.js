@@ -68,7 +68,11 @@ Page({
   },
 
   /** A tappable row whose label wraps (BUTTON text does not). */
-  button(label, color, bg, onTap) {
+  button(label, color, bg, handler) {
+    // Defer: a tap handler that deletes its own widget freezes the band.
+    const onTap = () => timer.createTimer(30, 0, () => {
+      if (!this.state.destroyed) handler();
+    });
     const h = Math.max(44, measureHeight(label, 16, TW - 20) + 16);
     const y = this.state.y;
     this.add(hmUI.widget.BUTTON, {
