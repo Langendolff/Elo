@@ -1,4 +1,5 @@
 import { DEVICE_WIDTH } from "../utils/config/device";
+import { showCrash } from "../utils/crash";
 
 const logger = DeviceRuntimeCore.HmLogger.getLogger("band_remote_browse");
 const { messageBuilder } = getApp()._options.globalData;
@@ -40,6 +41,14 @@ Page({
   },
 
   build() {
+    try {
+      this.buildPage();
+    } catch (e) {
+      showCrash("browse", e);
+    }
+  },
+
+  buildPage() {
     hmUI.createWidget(hmUI.widget.TEXT, {
       x: 8, y: 12, w: W - 16, h: 36,
       color: ACCENT, text_size: 22,

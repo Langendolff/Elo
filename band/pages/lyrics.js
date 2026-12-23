@@ -1,4 +1,5 @@
 import { DEVICE_WIDTH } from "../utils/config/device";
+import { showCrash } from "../utils/crash";
 import { createFitText, measureHeight } from "../utils/text";
 
 const logger = DeviceRuntimeCore.HmLogger.getLogger("band_remote_lyrics");
@@ -42,6 +43,14 @@ Page({
   },
 
   build() {
+    try {
+      this.buildPage();
+    } catch (e) {
+      showCrash("lyrics", e);
+    }
+  },
+
+  buildPage() {
     this.state.message = hmUI.createWidget(hmUI.widget.TEXT, {
       x: 8, y: 140, w: W - 16, h: 80,
       color: 0x888888, text_size: 18,

@@ -1,4 +1,5 @@
 import { DEVICE_WIDTH } from "../utils/config/device";
+import { showCrash } from "../utils/crash";
 import { createFitText } from "../utils/text";
 import { coverName, hasCover, imgPath, saveCover, touch } from "../utils/covers";
 
@@ -53,6 +54,14 @@ Page({
   },
 
   build() {
+    try {
+      this.buildPage();
+    } catch (e) {
+      showCrash("index", e);
+    }
+  },
+
+  buildPage() {
     const w = this.state.w;
 
     w.coverBg = hmUI.createWidget(hmUI.widget.FILL_RECT, {

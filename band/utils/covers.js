@@ -8,10 +8,12 @@ const MAX_COVERS = 12;
 const INDEX = "covers.json";
 
 // IMG resolves paths from the assets dir; the data dir is ../../data/<APPID>/.
-const APP_HEX = ("00000000" + hmApp.packageInfo().appId.toString(16).toUpperCase()).slice(-8);
+// Computed lazily: nothing in this module may throw at import time.
+let appHex = null;
 
 export function imgPath(name) {
-  return "../../data/" + APP_HEX + "/" + name;
+  if (!appHex) appHex = ("00000000" + hmApp.packageInfo().appId.toString(16).toUpperCase()).slice(-8);
+  return "../../data/" + appHex + "/" + name;
 }
 
 export function coverName(key) {
@@ -77,10 +79,10 @@ function asciiBytes(s) {
 }
 
 const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-const LOOKUP = {};
-for (let i = 0; i < B64.length; i++) LOOKUP[B64[i]] = i;
 
 function base64ToBytes(str) {
+  const LOOKUP = {};
+  for (let i = 0; i < B64.length; i++) LOOKUP[B64[i]] = i;
   const clean = str.replace(/=+$/, "");
   const out = new Uint8Array(Math.floor((clean.length * 3) / 4));
   let o = 0;

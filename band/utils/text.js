@@ -22,12 +22,18 @@ function estimateHeight(text, size, width) {
   return Math.ceil(lines * size * 1.3);
 }
 
+// hmUI.getTextLayout is documented for API 1.0 but the app went black on the
+// Band 7 when it was used, so it stays off unless explicitly re-enabled.
+const USE_NATIVE_LAYOUT = false;
+
 export function measureHeight(text, size, width) {
-  try {
-    const r = hmUI.getTextLayout(String(text), { text_size: size, text_width: width, wrapped: 1 });
-    if (r && r.height > 0) return r.height;
-  } catch (e) {
-    // fall through to the estimate
+  if (USE_NATIVE_LAYOUT && typeof hmUI.getTextLayout === "function") {
+    try {
+      const r = hmUI.getTextLayout(String(text), { text_size: size, text_width: width, wrapped: 1 });
+      if (r && r.height > 0) return r.height;
+    } catch (e) {
+      // fall through to the estimate
+    }
   }
   return estimateHeight(text, size, width);
 }
