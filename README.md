@@ -1,0 +1,110 @@
+# smartband
+
+Este repositório tem apps próprios para a **Amazfit Band 7** (Zepp OS 1.0) e o **Elo**, um app Android que liga a pulseira ao celular.
+
+A pulseira não tem internet, GPS nem acesso aos outros apps do celular. Por isso, cada app da pulseira só mostra a tela e manda pedidos, e quem faz o trabalho é o Elo no celular: controlar o player, ler o WhatsApp, falar com o OsmAnd, receber os avisos do Claude Code.
+
+```
+ Band 7 (app da pulseira)
+     │  Bluetooth, pelo app Zepp
+     ▼
+ "side service" do app, rodando dentro do Zepp no celular
+     │  HTTP em 127.0.0.1:8765
+     ▼
+ Elo (Android) ──► players de música, WhatsApp, OsmAnd, apps de vídeo
+     ▲
+     │  HTTP na rede local / Tailscale, porta 8766, com token
+ PC (hooks do Claude Code)
+```
+
+## Apps da pulseira
+
+| App | Pasta | Para que serve |
+|---|---|---|
+| **Pulso** | `band/` | Controle de música |
+| **Claude** | `claude-band/` | Avisos e uso do plano do Claude Code; responder pedidos pela pulseira |
+| **Recado** | `recado-band/` | Ler e responder conversas do WhatsApp |
+| **Rolê** | `role-band/` | Controle remoto de vídeos curtos (Shorts, Reels, TikTok) |
+| **Rumo** | `rumo-band/` | Navegação a pé, curva a curva, com o OsmAnd |
+
+### Pulso: música
+
+- Funciona com **qualquer player**: Symfonium, Gramophone, Spotify, YouTube Music, VLC... Por padrão, controla o que estiver tocando. No Elo dá para fixar um player.
+- Na pulseira: capa do álbum, título, artista, barra de progresso, tocar/pausar, anterior/próxima, volume e **letra sincronizada**. A letra vem das tags do arquivo, de um `.lrc` ao lado ou do LRCLIB.
+- **Biblioteca** (deslize para cima): navega na biblioteca do próprio player quando ele permite, como o Symfonium. Quando ele não permite, como o YouTube Music e o Gramophone, entra a **Biblioteca do celular**: artistas, álbuns e músicas salvos no aparelho, lidos pelo Elo.
+
+### Claude: Claude Code no pulso
+
+- Mostra os avisos do Claude Code no PC: quando ele termina, quando pede permissão, quando está esperando.
+- Mostra o uso do plano (janela de 5 h e semana) com a hora em que cada uma renova.
+- Com **"Responder pela pulseira"** ligado, os pedidos de permissão (**Permitir / Negar / Responder no PC**) e as perguntas do Claude Code aparecem na pulseira e podem ser respondidos lá.
+- Funciona fora de casa pelo Tailscale. O script do PC tenta cada endereço configurado em ordem.
+
+### Recado: WhatsApp
+
+- Lê as conversas pelas **notificações** do WhatsApp. Não usa biblioteca não oficial, então não há risco de banimento.
+- Responde com **respostas prontas** (editáveis no Elo) ou com um **teclado de celular antigo** (T9, com acentos).
+- Só dá para responder enquanto a notificação da conversa estiver no celular, que é quando o WhatsApp oferece a resposta rápida.
+
+### Rolê: vídeos curtos
+
+- O vídeo continua no celular e a pulseira vira um controle remoto: **próximo**, **anterior**, **pausar**, **curtir** e volume.
+- Tem dois modos: **botões** ou **gestos**. No modo gestos, deslizar troca de vídeo, um toque pausa e dois toques curtem.
+- O Elo faz os gestos na tela com um serviço de **acessibilidade**, que só age no YouTube, Instagram, TikTok e Kwai.
+
+### Rumo: navegação a pé
+
+- Quem calcula a rota é o **OsmAnd**, com os **mapas offline**. O Elo conversa com ele pela interface oficial (AIDL).
+- Na pulseira: lugares salvos (adicionados no Elo) ou busca pelo teclado T9, e depois a tela de navegação com **seta da próxima curva**, distância, nome da rua e quanto falta (distância e tempo).
+- **Vibra** uns 40 m antes de cada curva e ao chegar.
+
+## Elo (app Android)
+
+Fica em `android/`. É escrito em Kotlin, **sem dependências**, com minSdk 31.
+
+- Roda como serviço em primeiro plano, com um servidor HTTP em `127.0.0.1:8765` para os apps da pulseira e outro em `0.0.0.0:8766` (com token) para o PC.
+- A tela inicial lista os apps da pulseira com o estado de cada um. Tocar num app abre as configurações dele: player fixo, respostas prontas, lugares salvos, permissões...
+- Permissões usadas (cada tela do app explica para que serve cada uma):
+  - **Acesso às notificações:** controlar os players e ler o WhatsApp.
+  - **Música e arquivos:** Biblioteca do celular e letras.
+  - **Sobrepor a outros apps:** abrir uma música no player a partir da pulseira.
+  - **Acessibilidade:** os gestos do Rolê.
+  - **Bateria sem restrição:** para o Android não fechar o Elo.
+- `android/osmand-api/` é uma cópia da interface AIDL do OsmAnd. A origem está em `android/osmand-api/README.md`.
+
+## Ferramentas
+
+- `tools/pulso-claude.py`: hooks e statusLine do Claude Code que enviam avisos e uso do plano ao Elo e esperam a resposta da pulseira. A configuração fica em `~/.config/pulso/config.json` (token e endereços do celular), fora do repositório.
+- `tools/make_icon.py`: gera os ícones dos apps.
+- `tools/make_turns.py`: gera as setas de curva do Rumo.
+
+## Como compilar e instalar
+
+As ferramentas ficam no `mise.toml` (Node 22, Gradle). A JDK 21 e o Android SDK precisam estar instalados.
+
+**Elo (celular, via USB):**
+
+```sh
+cd android
+mise exec -- gradle assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+**Apps da pulseira:** o `zeus` (zeus-cli) precisa estar logado, e o modo de desenvolvedor precisa estar ativo no app Zepp (Perfil → Band 7 → Modo de desenvolvedor).
+
+```sh
+cd rumo-band            # ou band/, claude-band/, recado-band/, role-band/
+npm install             # na primeira vez
+mise exec -- zeus preview
+```
+
+Depois, leia o QR code no app Zepp. Cada app tem um App ID registrado no console.zepp.com, guardado no `app.json`.
+
+## Detalhes da Band 7 aprendidos no caminho
+
+- Apagar um widget dentro do próprio clique trava a pulseira. A remoção precisa ser adiada uns 30 ms com `timer.createTimer`.
+- `hmUI.getTextLayout` deixa o app todo preto. O ajuste de texto usa uma estimativa.
+- Parâmetros de página chegam como texto JSON e precisam passar por `JSON.parse`.
+- Várias navegações seguidas empilham páginas e podem travar a pulseira. Por isso existe o `utils/nav.js`, que ignora toques repetidos.
+- Capas de álbum funcionam como TGA de 256 cores escrito pelo app em tempo de execução.
+- Apps de desenvolvedor aparecem como "NULL" na lista de apps do Zepp. É normal.
