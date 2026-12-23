@@ -216,6 +216,43 @@ def render_reels(size, ss=4):
     return finish(acc, size, ss)
 
 
+def render_arrow(size, ss=4):
+    """'Rumo': green disc with a white navigation arrowhead pointing up-right."""
+    import math
+    n = size * ss
+    top, bottom = (60, 210, 140), (20, 150, 110)
+    white = (255, 255, 255)
+    acc = [[0, 0, 0, 0] for _ in range(size * size)]
+    # arrowhead in local coords (pointing up), then rotated 45 degrees
+    tip, left, notch, right = (0, -0.26), (-0.18, 0.20), (0, 0.10), (0.18, 0.20)
+    ang = math.radians(40)
+    def rot(p):
+        x, y = p
+        return (0.5 + x * math.cos(ang) - y * math.sin(ang), 0.52 + x * math.sin(ang) + y * math.cos(ang))
+    tri1 = [rot(tip), rot(left), rot(notch)]
+    tri2 = [rot(tip), rot(notch), rot(right)]
+    def inside(u, v, t):
+        (x1, y1), (x2, y2), (x3, y3) = t
+        d1 = (u - x2) * (y1 - y2) - (x1 - x2) * (v - y2)
+        d2 = (u - x3) * (y2 - y3) - (x2 - x3) * (v - y3)
+        d3 = (u - x1) * (y3 - y1) - (x3 - x1) * (v - y1)
+        neg = d1 < 0 or d2 < 0 or d3 < 0
+        pos = d1 > 0 or d2 > 0 or d3 > 0
+        return not (neg and pos)
+    for py in range(n):
+        v = (py + 0.5) / n
+        for px in range(n):
+            u = (px + 0.5) / n
+            if (u - 0.5) ** 2 + (v - 0.5) ** 2 > 0.25:
+                continue
+            col = [top[i] + (bottom[i] - top[i]) * v for i in range(3)]
+            if inside(u, v, tri1) or inside(u, v, tri2):
+                col = list(white)
+            a = acc[(py // ss) * size + px // ss]
+            a[0] += col[0]; a[1] += col[1]; a[2] += col[2]; a[3] += 1
+    return finish(acc, size, ss)
+
+
 def finish(acc, size, ss):
     k = ss * ss
     rows = b""
@@ -230,7 +267,8 @@ def finish(acc, size, ss):
 
 STYLES = {"bars": lambda s: render_bars(s), "prompt": lambda s: render_prompt(s),
           "bot": lambda s: render_bot(s), "hub": lambda s: render_hub(s),
-          "bubble": lambda s: render_bubble(s), "reels": lambda s: render_reels(s)}
+          "bubble": lambda s: render_bubble(s), "reels": lambda s: render_reels(s),
+          "arrow": lambda s: render_arrow(s)}
 
 
 def write_png(path, size, style="bars"):
@@ -242,7 +280,7 @@ def write_png(path, size, style="bars"):
             + chunk(b"IEND", b""))
     open(path, "wb").write(data)
 
-# usage: make_icon.py out.png:96[:style] ...   (styles: bars = Pulso, hub = Elo bridge, bubble = Recado, reels = Rolê, bot / prompt = unused alternatives)
+# usage: make_icon.py out.png:96[:style] ...   (styles: bars = Pulso, hub = Elo bridge, bubble = Recado, reels = Rolê, arrow = Rumo, bot / prompt = unused alternatives)
 for arg in sys.argv[1:]:
     parts = arg.split(":")
     path, size = parts[0], int(parts[1])

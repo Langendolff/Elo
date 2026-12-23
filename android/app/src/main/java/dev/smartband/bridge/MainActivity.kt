@@ -20,6 +20,7 @@ import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.Button
 import android.widget.EditText
@@ -46,7 +47,7 @@ class MainActivity : Activity() {
     private val amber = Color.parseColor("#FFB020")
     private val red = Color.parseColor("#FF5A5F")
 
-    private enum class Screen { HOME, PULSO, CLAUDE, RECADO, ROLE }
+    private enum class Screen { HOME, PULSO, CLAUDE, RECADO, ROLE, RUMO }
 
     private var screen = Screen.HOME
     private lateinit var scroll: ScrollView
@@ -109,6 +110,7 @@ class MainActivity : Activity() {
             Screen.CLAUDE -> buildClaude(content)
             Screen.RECADO -> buildRecado(content)
             Screen.ROLE -> buildRole(content)
+            Screen.RUMO -> buildRumo(content)
         }
         scroll.removeAllViews()
         scroll.addView(content)
@@ -163,6 +165,8 @@ class MainActivity : Activity() {
         c.addView(appCard(R.drawable.app_recado, "Recado", "Conversas do WhatsApp", Screen.RECADO, ::recadoState))
         c.addView(space(10))
         c.addView(appCard(R.drawable.app_role, "Rolê", "Controle de vídeos curtos", Screen.ROLE, ::roleState))
+        c.addView(space(10))
+        c.addView(appCard(R.drawable.app_rumo, "Rumo", "Navegação a pé com o OsmAnd", Screen.RUMO, ::rumoState))
 
         c.addView(sectionTitle("Elo"))
         c.addView(cardOf(
@@ -425,7 +429,95 @@ class MainActivity : Activity() {
         ))
     }
 
+    private fun buildRumo(c: LinearLayout) {
+        appHeader(c, R.drawable.app_rumo, "Rumo", "Navegação a pé com o OsmAnd", ::rumoState)
+        val osm = BridgeService.rumo
+
+        c.addView(sectionTitle("Lugares salvos"))
+        val places = osm?.places() ?: org.json.JSONArray()
+        val list = mutableListOf<View>()
+        if (places.length() == 0) list += label("Nenhum lugar salvo ainda. Busque abaixo e toque em Salvar.", 14f, muted)
+        for (i in 0 until places.length()) {
+            val p = places.getJSONObject(i)
+            if (i > 0) list += divider()
+            list += row(
+                label(p.getString("name"), 16f, ink).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                },
+                flatButton("Apagar") { osm?.deletePlace(i); show(Screen.RUMO) },
+            )
+        }
+        c.addView(cardOf(*list.toTypedArray()))
+
+        c.addView(sectionTitle("Adicionar lugar"))
+        fun field(hintText: String) = EditText(this).apply {
+            setTextColor(ink)
+            setHintTextColor(muted)
+            hint = hintText
+            textSize = 16f
+            isSingleLine = true
+            background = rounded(bg, dp(12), line)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        val name = field("Nome na pulseira (ex.: Casa)")
+        val query = field("Endereço ou lugar")
+        val results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        c.addView(cardOf(
+            label("A busca usa os mapas offline do OsmAnd, perto de onde você está.", 14f, muted),
+            space(10), name, space(8), query, space(4),
+            primaryButton("Buscar") {
+                val q = query.text.toString().trim()
+                if (q.isEmpty() || osm == null) return@primaryButton
+                results.removeAllViews()
+                results.addView(label("Buscando...", 14f, muted))
+                Thread {
+                    val res = osm.search(q)
+                    runOnUiThread {
+                        results.removeAllViews()
+                        val arr = res.optJSONArray("results")
+                        if (arr == null || arr.length() == 0) {
+                            results.addView(label(res.optString("error", "Nada encontrado"), 14f, amber))
+                            return@runOnUiThread
+                        }
+                        for (i in 0 until arr.length()) {
+                            val r = arr.getJSONObject(i)
+                            val d = r.getInt("distance")
+                            val dist = if (d < 0) "" else if (d < 1000) " · $d m" else " · %.1f km".format(d / 1000.0)
+                            results.addView(divider())
+                            results.addView(row(
+                                label(r.getString("name") + "\n" + r.optString("type") + dist, 14f, ink).apply {
+                                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                                },
+                                flatButton("Salvar") {
+                                    val n = name.text.toString().trim().ifEmpty { r.getString("name") }
+                                    osm.savePlace(n, r.getDouble("lat"), r.getDouble("lon"))
+                                    toast("$n salvo")
+                                    show(Screen.RUMO)
+                                },
+                            ))
+                        }
+                    }
+                }.start()
+            },
+            results,
+        ))
+
+        c.addView(sectionTitle("Como usar"))
+        c.addView(cardOf(
+            label("Na pulseira, abra o Rumo e escolha um lugar salvo ou toque em Buscar e digite no teclado. " +
+                "O OsmAnd calcula a rota a pé (funciona offline com o mapa da cidade baixado) e a pulseira " +
+                "mostra a próxima curva e vibra antes de cada uma.", 14f, muted),
+        ))
+    }
+
     // ------------------------------------------------------------ live state
+
+    private fun rumoState(): Pair<String, Int> {
+        val osm = BridgeService.rumo ?: return "Elo parado" to muted
+        if (osm.installed() == null) return "Instale o OsmAnd" to amber
+        val n = osm.places().length()
+        return (if (n == 0) "Nenhum lugar salvo" else "$n lugares salvos") to green
+    }
 
     private fun remoteOk() = VideoRemoteService.instance != null
 

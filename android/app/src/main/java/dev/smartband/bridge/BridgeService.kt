@@ -14,6 +14,7 @@ class BridgeService : Service() {
     private lateinit var player: PlayerLink
     private lateinit var lyrics: Lyrics
     private lateinit var claude: ClaudeFeed
+    private lateinit var osm: OsmAndLink
     private var server: HttpServer? = null
     private var lanServer: HttpServer? = null
 
@@ -35,6 +36,7 @@ class BridgeService : Service() {
         lyrics = Lyrics(this)
         claude = ClaudeFeed(this).also { feed = it }
         WhatsApp.init(this)
+        osm = OsmAndLink(this).also { rumo = it }
         server = HttpServer("127.0.0.1", PORT, ::route).also { it.start() }
         // Reachable from the local network (the PC), token-protected, Claude endpoints only.
         lanServer = HttpServer("0.0.0.0", ClaudeFeed.LAN_PORT, ::routeLan).also { it.start() }
@@ -52,6 +54,7 @@ class BridgeService : Service() {
         player.disconnect()
         feed = null
         link = null
+        rumo = null
         running = false
         super.onDestroy()
     }
@@ -84,6 +87,7 @@ class BridgeService : Service() {
         val q = req.query
         if (path.startsWith("/claude/")) return routeClaude(path, q)
         if (path.startsWith("/wa/")) return routeWhatsApp(path, q)
+        if (path.startsWith("/nav/")) return HttpResponse.json(routeNav(path, q).toString())
         if (path.startsWith("/reels/")) {
             return HttpResponse.json(VideoRemoteService.handle(path.removePrefix("/reels/"), q).toString())
         }
@@ -173,6 +177,21 @@ class BridgeService : Service() {
         }
     }
 
+    private fun routeNav(path: String, q: Map<String, String>): org.json.JSONObject {
+        val lat = q["lat"]?.toDoubleOrNull()
+        val lon = q["lon"]?.toDoubleOrNull()
+        return when (path) {
+            "/nav/status" -> osm.status()
+            "/nav/places" -> osm.placesJson()
+            "/nav/search" -> q["q"]?.trim()?.takeIf { it.isNotEmpty() }?.let(osm::search)
+                ?: org.json.JSONObject().put("error", "busca vazia")
+            "/nav/go" -> if (lat == null || lon == null) org.json.JSONObject().put("error", "destino inválido")
+                else osm.go(lat, lon, q["name"] ?: "Destino")
+            "/nav/stop" -> osm.stop()
+            else -> org.json.JSONObject().put("error", "unknown path $path")
+        }
+    }
+
     private fun png(bytes: ByteArray?) =
         if (bytes == null) HttpResponse.error(404, "no artwork")
         else HttpResponse(200, "image/png", bytes)
@@ -185,5 +204,7 @@ class BridgeService : Service() {
         @Volatile var feed: ClaudeFeed? = null
         /** For the settings screen (music connection state). */
         @Volatile var link: PlayerLink? = null
+        /** For the settings screen (Rumo saved places). */
+        @Volatile var rumo: OsmAndLink? = null
     }
 }

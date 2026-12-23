@@ -1,0 +1,241 @@
+package dev.smartband.bridge
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.location.Location
+import android.os.IBinder
+import android.util.Log
+import net.osmand.aidlapi.IOsmAndAidlCallback
+import net.osmand.aidlapi.IOsmAndAidlInterface
+import net.osmand.aidlapi.navigation.ADirectionInfo
+import net.osmand.aidlapi.navigation.ANavigationUpdateParams
+import net.osmand.aidlapi.navigation.NavigateParams
+import net.osmand.aidlapi.navigation.StopNavigationParams
+import net.osmand.aidlapi.search.SearchParams
+import net.osmand.aidlapi.search.SearchResult
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+
+/**
+ * Rumo: walking navigation on the band, computed by OsmAnd on the phone
+ * (offline maps). Talks to OsmAnd through its official AIDL API: search,
+ * start/stop navigation and next-turn updates.
+ */
+class OsmAndLink(private val context: Context) {
+
+    @Volatile private var api: IOsmAndAidlInterface? = null
+    @Volatile private var pkg: String? = null
+    @Volatile private var binding = false
+    @Volatile private var navCallbackId = -1L
+
+    @Volatile private var turn: ADirectionInfo? = null
+    @Volatile private var turnAt = 0L
+    @Volatile private var destName: String? = null
+
+    private val prefs = context.getSharedPreferences("pulso", Context.MODE_PRIVATE)
+
+    private val callback = object : IOsmAndAidlCallback.Stub() {
+        override fun onSearchComplete(resultSet: MutableList<SearchResult>?) {
+            pendingSearch?.offer(resultSet ?: mutableListOf())
+        }
+        override fun onUpdate() {}
+        override fun onAppInitialized() {}
+        override fun onGpxBitmapCreated(bitmap: net.osmand.aidlapi.gpx.AGpxBitmap?) {}
+        override fun updateNavigationInfo(directionInfo: ADirectionInfo?) {
+            turn = directionInfo
+            turnAt = System.currentTimeMillis()
+        }
+        override fun onContextMenuButtonClicked(buttonId: Int, pointId: String?, layerId: String?) {}
+        override fun onVoiceRouterNotify(params: net.osmand.aidlapi.navigation.OnVoiceNavigationParams?) {}
+        override fun onKeyEvent(params: android.view.KeyEvent?) {}
+        override fun onLogcatMessage(params: net.osmand.aidlapi.logcat.OnLogcatMessageParams?) {}
+    }
+
+    @Volatile private var pendingSearch: LinkedBlockingQueue<MutableList<SearchResult>>? = null
+
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName, service: IBinder) {
+            binding = false
+            api = IOsmAndAidlInterface.Stub.asInterface(service)
+            Log.i(TAG, "connected to ${name.packageName}")
+            subscribe()
+        }
+        override fun onServiceDisconnected(name: ComponentName) {
+            api = null
+            navCallbackId = -1
+        }
+        override fun onBindingDied(name: ComponentName) {
+            api = null
+            binding = false
+            navCallbackId = -1
+            try { context.unbindService(this) } catch (_: Exception) {}
+        }
+    }
+
+    /** The installed OsmAnd package, if any. */
+    fun installed(): String? = PACKAGES.firstOrNull {
+        try { context.packageManager.getPackageInfo(it, 0); true } catch (_: Exception) { false }
+    }
+
+    private fun connect(): IOsmAndAidlInterface? {
+        api?.let { return it }
+        if (binding) return null
+        val p = installed() ?: return null
+        pkg = p
+        binding = true
+        val ok = try {
+            context.bindService(Intent(ACTION).setPackage(p), connection, Context.BIND_AUTO_CREATE)
+        } catch (e: Exception) {
+            Log.w(TAG, "bind failed: $e"); false
+        }
+        if (!ok) binding = false
+        return null
+    }
+
+    /** Waits up to [ms] for the connection (first use opens OsmAnd's service). */
+    private fun await(ms: Long = 4000): IOsmAndAidlInterface? {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) {
+            connect()?.let { return it }
+            Thread.sleep(150)
+        }
+        return api
+    }
+
+    private fun subscribe() {
+        val a = api ?: return
+        try {
+            val p = ANavigationUpdateParams().apply { setSubscribeToUpdates(true) }
+            navCallbackId = a.registerForNavigationUpdates(p, callback)
+        } catch (e: Exception) {
+            Log.w(TAG, "subscribe failed: $e")
+        }
+    }
+
+    private fun here(a: IOsmAndAidlInterface): Pair<Double, Double>? = try {
+        val info = a.appInfo
+        (info?.lastKnownLocation ?: info?.mapLocation)?.let { it.latitude to it.longitude }
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun distance(from: Pair<Double, Double>?, lat: Double, lon: Double): Int? {
+        from ?: return null
+        val out = FloatArray(1)
+        Location.distanceBetween(from.first, from.second, lat, lon, out)
+        return out[0].toInt()
+    }
+
+    // ------------------------------------------------------------ routes
+
+    fun status(): JSONObject {
+        val o = JSONObject()
+        if (installed() == null) return o.put("error", "Instale o OsmAnd no celular")
+        val a = await(2500) ?: return o.put("error", "Abrindo o OsmAnd...")
+        val info = try { a.appInfo } catch (e: Exception) { null }
+        val dest = info?.destinationLocation
+        val navigating = dest != null
+        o.put("navigating", navigating)
+        if (!navigating) { destName = null; return o }
+        if (navCallbackId < 0) subscribe()
+        o.put("dest", destName ?: "Destino")
+        o.put("leftDistance", info.leftDistance)
+        o.put("leftTime", info.leftTime)
+        val t = turn
+        if (t != null && System.currentTimeMillis() - turnAt < 60_000) {
+            o.put("turn", JSONObject()
+                .put("type", t.turnType)
+                .put("distance", t.distanceTo)
+                .put("exit", t.exitNumber)
+                .put("street", t.streetName ?: "")
+                .put("leftSide", t.isLeftSide))
+            if (t.leftDistance > 0) o.put("leftDistance", t.leftDistance)
+            if (t.leftTime > 0) o.put("leftTime", t.leftTime)
+        }
+        return o
+    }
+
+    fun search(query: String): JSONObject {
+        val a = await() ?: return err()
+        val from = here(a) ?: return JSONObject().put("error", "O OsmAnd ainda não sabe onde você está")
+        val box = LinkedBlockingQueue<MutableList<SearchResult>>(1)
+        pendingSearch = box
+        val started = try {
+            a.search(SearchParams(query, SearchParams.SEARCH_TYPE_ALL, from.first, from.second, 3, 20), callback)
+        } catch (e: Exception) {
+            Log.w(TAG, "search failed: $e"); false
+        }
+        if (!started) return JSONObject().put("error", "O OsmAnd não fez a busca")
+        val res = box.poll(15, TimeUnit.SECONDS) ?: return JSONObject().put("error", "A busca demorou demais")
+        val items = res.map {
+            JSONObject().put("name", it.localName ?: "?").put("type", it.localTypeName ?: "")
+                .put("lat", it.latitude).put("lon", it.longitude)
+                .put("distance", distance(from, it.latitude, it.longitude) ?: -1)
+        }.sortedBy { it.getInt("distance") }.take(12)
+        return JSONObject().put("results", JSONArray(items))
+    }
+
+    fun go(lat: Double, lon: Double, name: String): JSONObject {
+        val a = await() ?: return err()
+        val ok = try {
+            a.navigate(NavigateParams(null, 0.0, 0.0, name, lat, lon, "pedestrian", true, true))
+        } catch (e: Exception) {
+            Log.w(TAG, "navigate failed: $e"); false
+        }
+        if (!ok) return JSONObject().put("error", "O OsmAnd não iniciou a rota")
+        destName = name
+        turn = null
+        if (navCallbackId < 0) subscribe()
+        return JSONObject().put("ok", true)
+    }
+
+    fun stop(): JSONObject {
+        val a = await() ?: return err()
+        try { a.stopNavigation(StopNavigationParams()) } catch (e: Exception) { Log.w(TAG, "stop: $e") }
+        destName = null
+        turn = null
+        return JSONObject().put("ok", true)
+    }
+
+    private fun err() = JSONObject().put("error",
+        if (installed() == null) "Instale o OsmAnd no celular" else "O OsmAnd não respondeu")
+
+    // ------------------------------------------------------------ saved places
+
+    fun places(): JSONArray = try {
+        JSONArray(prefs.getString("rumo_places", "[]"))
+    } catch (e: Exception) {
+        JSONArray()
+    }
+
+    fun placesJson(): JSONObject {
+        val from = api?.let { here(it) }
+        val list = places()
+        for (i in 0 until list.length()) {
+            val p = list.getJSONObject(i)
+            p.put("distance", distance(from, p.getDouble("lat"), p.getDouble("lon")) ?: -1)
+        }
+        return JSONObject().put("places", list)
+    }
+
+    fun savePlace(name: String, lat: Double, lon: Double) {
+        val list = places().put(JSONObject().put("name", name).put("lat", lat).put("lon", lon))
+        prefs.edit().putString("rumo_places", list.toString()).apply()
+    }
+
+    fun deletePlace(index: Int) {
+        val list = places()
+        if (index in 0 until list.length()) list.remove(index)
+        prefs.edit().putString("rumo_places", list.toString()).apply()
+    }
+
+    companion object {
+        private const val TAG = "BandBridge"
+        private const val ACTION = "net.osmand.aidl.OsmandAidlServiceV2"
+        private val PACKAGES = listOf("net.osmand.plus", "net.osmand", "net.osmand.dev")
+    }
+}

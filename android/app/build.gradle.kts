@@ -18,4 +18,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    buildFeatures { aidl = true }
+    sourceSets["main"].apply {
+        // OsmAnd's AIDL API (vendored), for the Rumo navigation app.
+        aidl.srcDirs("../osmand-api/src")
+        java.srcDirs("../osmand-api/src")
+    }
 }
