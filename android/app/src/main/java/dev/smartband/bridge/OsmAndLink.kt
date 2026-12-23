@@ -32,11 +32,13 @@ class OsmAndLink(private val context: Context) {
     @Volatile private var binding = false
     @Volatile private var navCallbackId = -1L
 
+    private val prefs = context.getSharedPreferences("pulso", Context.MODE_PRIVATE)
     @Volatile private var turn: ADirectionInfo? = null
     @Volatile private var turnAt = 0L
-    @Volatile private var destName: String? = null
+    private var destName: String?
+        get() = prefs.getString("rumo_dest", null)
+        set(v) { prefs.edit().putString("rumo_dest", v).apply() }
 
-    private val prefs = context.getSharedPreferences("pulso", Context.MODE_PRIVATE)
 
     private val callback = object : IOsmAndAidlCallback.Stub() {
         override fun onSearchComplete(resultSet: MutableList<SearchResult>?) {
@@ -106,11 +108,20 @@ class OsmAndLink(private val context: Context) {
         return api
     }
 
+    @Volatile private var subscribedAt = 0L
+
     private fun subscribe() {
+        subscribedAt = System.currentTimeMillis()
         val a = api ?: return
+        if (navCallbackId >= 0) try {
+            a.registerForNavigationUpdates(ANavigationUpdateParams().apply {
+                setSubscribeToUpdates(false); setCallbackId(navCallbackId)
+            }, callback)
+        } catch (_: Exception) {}
         try {
             val p = ANavigationUpdateParams().apply { setSubscribeToUpdates(true) }
             navCallbackId = a.registerForNavigationUpdates(p, callback)
+            Log.i(TAG, "nav updates callback id $navCallbackId")
         } catch (e: Exception) {
             Log.w(TAG, "subscribe failed: $e")
         }
@@ -141,12 +152,25 @@ class OsmAndLink(private val context: Context) {
         val navigating = dest != null
         o.put("navigating", navigating)
         if (!navigating) { destName = null; return o }
-        if (navCallbackId < 0) subscribe()
+        if (System.currentTimeMillis() - turnAt > 8_000 && System.currentTimeMillis() - subscribedAt > 15_000) {
+            Log.i(TAG, "no turn updates; subscribing again")
+            subscribe()
+        }
         o.put("dest", destName ?: "Destino")
         o.put("leftDistance", info.leftDistance)
         o.put("leftTime", info.leftTime)
         val t = turn
-        if (t != null && System.currentTimeMillis() - turnAt < 60_000) {
+        val b = info.turnInfo
+        val fromInfo = b?.getString("next_turn_type")?.let(::parseTurn)
+        if (fromInfo != null && b.containsKey("next_turn_distance")) {
+            // OsmAnd's route info: up to date even while standing still.
+            o.put("turn", JSONObject()
+                .put("type", fromInfo.first)
+                .put("distance", b.getInt("next_turn_distance"))
+                .put("exit", fromInfo.second)
+                .put("street", b.getString("next_turn_name") ?: "")
+                .put("leftSide", false))
+        } else if (t != null && System.currentTimeMillis() - turnAt < 60_000) {
             o.put("turn", JSONObject()
                 .put("type", t.turnType)
                 .put("distance", t.distanceTo)
@@ -204,6 +228,13 @@ class OsmAndLink(private val context: Context) {
         return JSONObject().put("ok", true)
     }
 
+    /** "TR" -> 5, "RNDB3" -> (13, 3): OsmAnd's TurnType names. */
+    private fun parseTurn(s: String): Pair<Int, Int>? {
+        val m = Regex("^([A-Z]+)(\\d*)").find(s) ?: return null
+        val id = TURN_IDS[m.groupValues[1]] ?: return null
+        return id to (m.groupValues[2].toIntOrNull() ?: 0)
+    }
+
     private fun err() = JSONObject().put("error",
         if (installed() == null) "Instale o OsmAnd no celular" else "O OsmAnd não respondeu")
 
@@ -239,6 +270,10 @@ class OsmAndLink(private val context: Context) {
     companion object {
         private const val TAG = "BandBridge"
         private const val ACTION = "net.osmand.aidl.OsmandAidlServiceV2"
+        private val TURN_IDS = mapOf(
+            "C" to 1, "TL" to 2, "TSLL" to 3, "TSHL" to 4, "TR" to 5, "TSLR" to 6, "TSHR" to 7,
+            "KL" to 8, "KR" to 9, "TU" to 10, "TRU" to 11, "OFFR" to 12, "RNDB" to 13, "RNLB" to 14,
+        )
         private val PACKAGES = listOf("net.osmand.plus", "net.osmand", "net.osmand.dev")
     }
 }
