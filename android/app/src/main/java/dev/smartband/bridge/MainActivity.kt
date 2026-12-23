@@ -29,7 +29,10 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 
-/** Elo's home screen: status of the bridge, the band apps, permissions and settings. */
+/**
+ * Elo's screens: a home list of the band apps (plus Elo's own status), and one
+ * settings screen per app. Back returns to the list.
+ */
 class MainActivity : Activity() {
 
     // Palette (matches the teal of the Elo icon).
@@ -43,45 +46,25 @@ class MainActivity : Activity() {
     private val amber = Color.parseColor("#FFB020")
     private val red = Color.parseColor("#FF5A5F")
 
+    private enum class Screen { HOME, PULSO, CLAUDE, RECADO }
+
+    private var screen = Screen.HOME
+    private lateinit var scroll: ScrollView
     private val ui = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
         override fun run() { refresh(); ui.postDelayed(this, 3000) }
     }
+    /** Live parts of the current screen, re-run every few seconds. */
+    private val updaters = ArrayList<() -> Unit>()
     private var tokenShown = false
-
-    // Views updated by refresh()
-    private lateinit var statusPill: TextView
-    private lateinit var toggle: Button
-    private lateinit var pulsoState: TextView
-    private lateinit var claudeState: TextView
-    private lateinit var recadoState: TextView
-    private lateinit var tokenText: TextView
-    private val permissionRows = ArrayList<Pair<() -> Boolean, TextView>>()
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.decorView.setBackgroundColor(bg)
-
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(12), dp(18), dp(28))
-        }
-        content.addView(header())
-        content.addView(sectionTitle("Apps na pulseira"))
-        content.addView(appsCard())
-        content.addView(sectionTitle("Permissões"))
-        content.addView(permissionsCard())
-        content.addView(sectionTitle("Claude Code no PC"))
-        content.addView(claudeCard())
-        content.addView(sectionTitle("Respostas prontas do Recado"))
-        content.addView(repliesCard())
-        content.addView(footer())
-
-        val scroll = ScrollView(this).apply {
+        scroll = ScrollView(this).apply {
             isFillViewport = true
-            addView(content)
             // Android 15 draws behind the system bars: keep content clear of them.
             setOnApplyWindowInsetsListener { v, insets ->
                 val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
@@ -90,6 +73,7 @@ class MainActivity : Activity() {
             }
         }
         setContentView(scroll)
+        show(Screen.HOME)
 
         val wanted = arrayOf(Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.READ_MEDIA_AUDIO)
             .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
@@ -107,99 +91,231 @@ class MainActivity : Activity() {
         super.onPause()
     }
 
-    // ------------------------------------------------------------ sections
+    @Deprecated("Activity back handling; fine for this single-activity app")
+    override fun onBackPressed() {
+        if (screen != Screen.HOME) show(Screen.HOME) else super.onBackPressed()
+    }
 
-    private fun header() = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(0, dp(8), 0, dp(8))
-        addView(ImageView(context).apply {
-            setImageResource(R.mipmap.ic_launcher)
-        }, LinearLayout.LayoutParams(dp(56), dp(56)))
-        addView(LinearLayout(context).apply {
+    private fun show(s: Screen) {
+        screen = s
+        updaters.clear()
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), 0, 0, 0)
-            addView(label("Elo", 28f, ink, bold = true))
-            addView(label("Liga a pulseira ao celular e ao PC", 14f, muted))
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        addView(LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.END
-            statusPill = label("", 13f, Color.BLACK, bold = true).apply {
-                setPadding(dp(12), dp(5), dp(12), dp(5))
-            }
-            addView(statusPill)
-            toggle = flatButton("") {
-                if (BridgeService.running) stopService(Intent(context, BridgeService::class.java))
-                else startBridge()
-                ui.postDelayed(::refresh, 400)
-            }
-            addView(toggle)
+            setPadding(dp(18), dp(12), dp(18), dp(28))
+        }
+        when (s) {
+            Screen.HOME -> buildHome(content)
+            Screen.PULSO -> buildPulso(content)
+            Screen.CLAUDE -> buildClaude(content)
+            Screen.RECADO -> buildRecado(content)
+        }
+        scroll.removeAllViews()
+        scroll.addView(content)
+        scroll.scrollTo(0, 0)
+        refresh()
+    }
+
+    private fun refresh() = updaters.forEach { it() }
+
+    // ------------------------------------------------------------ home
+
+    private fun buildHome(c: LinearLayout) {
+        c.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, dp(8))
+            addView(ImageView(context).apply { setImageResource(R.mipmap.ic_launcher) },
+                LinearLayout.LayoutParams(dp(56), dp(56)))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), 0, 0, 0)
+                addView(label("Elo", 28f, ink, bold = true))
+                addView(label("Liga a pulseira ao celular e ao PC", 14f, muted))
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.END
+                val pill = label("", 13f, Color.BLACK, bold = true).apply {
+                    setPadding(dp(12), dp(5), dp(12), dp(5))
+                }
+                addView(pill)
+                val toggle = flatButton("") {
+                    if (BridgeService.running) stopService(Intent(context, BridgeService::class.java))
+                    else startBridge()
+                    ui.postDelayed(::refresh, 400)
+                }
+                addView(toggle)
+                updaters += {
+                    val on = BridgeService.running
+                    pill.text = if (on) "● Ativo" else "● Parado"
+                    pill.background = rounded(if (on) green else red, dp(20))
+                    toggle.text = if (on) "Parar" else "Iniciar"
+                }
+            })
+        })
+
+        c.addView(sectionTitle("Apps na pulseira"))
+        c.addView(appCard(R.drawable.app_pulso, "Pulso", "Música do Symfonium", Screen.PULSO, ::pulsoState))
+        c.addView(space(10))
+        c.addView(appCard(R.drawable.app_claude, "Claude", "Avisos e uso do Claude Code", Screen.CLAUDE, ::claudeState))
+        c.addView(space(10))
+        c.addView(appCard(R.drawable.app_recado, "Recado", "Conversas do WhatsApp", Screen.RECADO, ::recadoState))
+
+        c.addView(sectionTitle("Elo"))
+        c.addView(cardOf(
+            permissionRow("Bateria sem restrição", "Para o Elo não ser fechado em segundo plano",
+                ::batteryOk) { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) },
+            divider(),
+            permissionRow("Avisos do Elo", "Para a pulseira vibrar com o Claude", {
+                granted(Manifest.permission.POST_NOTIFICATIONS)
+            }) { requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 3) },
+        ))
+        c.addView(label(
+            "Teste no PC: adb forward tcp:${BridgeService.PORT} tcp:${BridgeService.PORT} · " +
+                "curl localhost:${BridgeService.PORT}/health", 12f, Color.parseColor("#5C6670"),
+        ).apply { setPadding(dp(4), dp(20), dp(4), 0) })
+    }
+
+    private fun appCard(icon: Int, name: String, about: String, target: Screen, state: () -> Pair<String, Int>) =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(card, dp(18))
+            setPadding(dp(14), dp(14), dp(16), dp(14))
+            isClickable = true
+            setOnClickListener { show(target) }
+            addView(ImageView(context).apply { setImageResource(icon) },
+                LinearLayout.LayoutParams(dp(52), dp(52)))
+            val status = label("", 13f, muted)
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), 0, dp(8), 0)
+                addView(label(name, 18f, ink, bold = true))
+                addView(label(about, 13f, muted))
+                addView(status)
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(label("›", 26f, muted))
+            updaters += { state().let { status.text = it.first; status.setTextColor(it.second) } }
+        }
+
+    // ------------------------------------------------------------ per-app screens
+
+    private fun appHeader(c: LinearLayout, icon: Int, name: String, about: String, state: () -> Pair<String, Int>) {
+        c.addView(label("‹  Apps", 15f, teal).apply {
+            setPadding(0, dp(8), 0, dp(14))
+            setOnClickListener { show(Screen.HOME) }
+        })
+        c.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(ImageView(context).apply { setImageResource(icon) },
+                LinearLayout.LayoutParams(dp(64), dp(64)))
+            val status = label("", 14f, muted)
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16), 0, 0, 0)
+                addView(label(name, 26f, ink, bold = true))
+                addView(label(about, 14f, muted))
+                addView(status)
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            updaters += { state().let { status.text = it.first; status.setTextColor(it.second) } }
         })
     }
 
-    private fun appsCard() = cardOf(
-        appRow("♪", "Pulso", "Controle do Symfonium, capas e letras").also { pulsoState = it.second }.first,
-        divider(),
-        appRow(">_", "Claude", "Avisos, uso do plano e respostas").also { claudeState = it.second }.first,
-        divider(),
-        appRow("✉", "Recado", "Conversas do WhatsApp").also { recadoState = it.second }.first,
-    )
-
-    private fun permissionsCard(): View {
-        val listener = ComponentName(this, MediaNotificationListener::class.java).flattenToString()
-        val rows = listOf(
-            permissionRow("Notificações do WhatsApp", "Para o Recado ler e responder", {
-                Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
-                    ?.contains(listener) == true
-            }) { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
+    private fun buildPulso(c: LinearLayout) {
+        appHeader(c, R.drawable.app_pulso, "Pulso", "Controle do Symfonium, capas e letras", ::pulsoState)
+        c.addView(sectionTitle("Permissões"))
+        c.addView(cardOf(
             permissionRow("Biblioteca de músicas", "Para achar as letras nos arquivos", {
-                checkSelfPermission(Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
+                granted(Manifest.permission.READ_MEDIA_AUDIO)
             }) { requestPermissions(arrayOf(Manifest.permission.READ_MEDIA_AUDIO), 2) },
-            permissionRow("Todos os arquivos", "Para letras em arquivos .lrc", {
+            divider(),
+            permissionRow("Todos os arquivos (opcional)", "Só para letras em arquivos .lrc separados", {
                 Environment.isExternalStorageManager()
             }) {
                 startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
                     Uri.parse("package:$packageName")))
             },
-            permissionRow("Avisos do Elo", "Para a pulseira vibrar com o Claude", {
-                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-            }) { requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 3) },
-            permissionRow("Bateria sem restrição", "Para o Elo não ser fechado em segundo plano", {
-                getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
-            }) { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) },
-        )
-        val views = ArrayList<View>()
-        rows.forEachIndexed { i, v -> if (i > 0) views += divider(); views += v }
-        return cardOf(*views.toTypedArray())
+        ))
+        c.addView(sectionTitle("Dica"))
+        c.addView(cardOf(label(
+            "O Symfonium precisa estar aberto (pode ficar em segundo plano) para a pulseira " +
+                "navegar na biblioteca. As letras vêm das tags dos arquivos e, se faltar, do LRCLIB.",
+            14f, muted)))
     }
 
-    private fun claudeCard(): View {
-        tokenText = label("", 15f, ink).apply { typeface = Typeface.MONOSPACE }
-        return cardOf(
+    private fun buildClaude(c: LinearLayout) {
+        appHeader(c, R.drawable.app_claude, "Claude", "Avisos, uso do plano e respostas", ::claudeState)
+
+        c.addView(sectionTitle("Responder pela pulseira"))
+        val remoteLabel = label("", 15f, ink)
+        val remoteBtn = flatButton("") {
+            BridgeService.feed?.let { it.setRemote(!it.remote) }
+            refresh()
+        }
+        c.addView(cardOf(
+            label("Com isso ligado, pedidos de permissão e perguntas do Claude Code esperam a " +
+                "resposta na pulseira. Desligue quando estiver no PC.", 14f, muted),
+            space(10), remoteLabel, remoteBtn,
+        ))
+        updaters += {
+            val on = BridgeService.feed?.remote == true
+            remoteLabel.text = if (on) "Ligado" else "Desligado"
+            remoteLabel.setTextColor(if (on) teal else muted)
+            remoteBtn.text = if (on) "Desligar" else "Ligar"
+        }
+
+        c.addView(sectionTitle("Conexão com o PC"))
+        val token = label("", 15f, ink).apply { typeface = Typeface.MONOSPACE }
+        c.addView(cardOf(
             label("O PC manda avisos e perguntas para a porta ${ClaudeFeed.LAN_PORT} " +
                 "(Wi-Fi de casa ou Tailscale), sempre com este token:", 14f, muted),
-            space(10),
-            tokenText,
-            space(10),
-            LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                addView(flatButton("Mostrar") {
+            space(10), token, space(4),
+            row(
+                flatButton("Mostrar") {
                     tokenShown = !tokenShown
                     (it as Button).text = if (tokenShown) "Ocultar" else "Mostrar"
                     refresh()
-                })
-                addView(flatButton("Copiar") {
+                },
+                flatButton("Copiar") {
                     val t = BridgeService.feed?.token ?: return@flatButton
                     getSystemService(ClipboardManager::class.java)
                         .setPrimaryClip(ClipData.newPlainText("Token do Elo", t))
                     toast("Token copiado")
-                })
+                },
+            ),
+        ))
+        updaters += {
+            val t = BridgeService.feed?.token
+            token.text = when {
+                t == null -> "(inicie o Elo)"
+                tokenShown -> t
+                else -> "•".repeat(12) + t.takeLast(4)
+            }
+        }
+
+        c.addView(sectionTitle("Histórico"))
+        c.addView(cardOf(
+            label("Os últimos avisos ficam guardados para aparecer no app Claude da pulseira.", 14f, muted),
+            space(4),
+            flatButton("Limpar avisos") {
+                BridgeService.feed?.clear()
+                toast("Avisos apagados")
+                refresh()
             },
-        )
+        ))
     }
 
-    private fun repliesCard(): View {
+    private fun buildRecado(c: LinearLayout) {
+        appHeader(c, R.drawable.app_recado, "Recado", "Conversas do WhatsApp", ::recadoState)
+
+        c.addView(sectionTitle("Permissão"))
+        c.addView(cardOf(
+            permissionRow("Notificações do WhatsApp", "Para o Recado ler e responder",
+                ::listenerOk) { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
+        ))
+
+        c.addView(sectionTitle("Respostas prontas"))
         val box = EditText(this).apply {
             setText(currentReplies().joinToString("\n"))
             setTextColor(ink)
@@ -213,85 +329,76 @@ class MainActivity : Activity() {
             background = rounded(bg, dp(12), line)
             setPadding(dp(12), dp(10), dp(12), dp(10))
         }
-        return cardOf(
+        c.addView(cardOf(
             label("Aparecem no Recado em \"Respostas prontas\". Uma por linha.", 14f, muted),
-            space(10),
-            box,
-            space(10),
-            LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                addView(primaryButton("Salvar") {
+            space(10), box, space(4),
+            row(
+                primaryButton("Salvar") {
                     val lines = box.text.toString().split("\n").map { it.trim() }.filter { it.isNotEmpty() }
                     prefs().edit().putString("wa_replies", lines.joinToString("\n")).apply()
                     toast("${lines.size} respostas salvas")
-                })
-                addView(flatButton("Restaurar padrão") {
+                },
+                flatButton("Restaurar padrão") {
                     prefs().edit().remove("wa_replies").apply()
                     box.setText(WhatsApp.DEFAULT_REPLIES.joinToString("\n"))
                     toast("Respostas padrão restauradas")
-                })
+                },
+            ),
+        ))
+
+        c.addView(sectionTitle("Conversas"))
+        c.addView(cardOf(
+            label("Só aparecem conversas que mandaram mensagem desde que o acesso foi liberado. " +
+                "Dá para responder enquanto a notificação do WhatsApp estiver no celular.", 14f, muted),
+            space(4),
+            flatButton("Limpar conversas") {
+                WhatsApp.clear()
+                toast("Conversas apagadas da pulseira")
+                refresh()
             },
-        )
+        ))
     }
 
-    private fun footer() = label(
-        "Teste no PC: adb forward tcp:${BridgeService.PORT} tcp:${BridgeService.PORT} · " +
-            "curl localhost:${BridgeService.PORT}/health", 12f, Color.parseColor("#5C6670"),
-    ).apply { setPadding(dp(4), dp(20), dp(4), 0) }
+    // ------------------------------------------------------------ live state
 
-    // ------------------------------------------------------------ state
-
-    private fun refresh() {
-        val on = BridgeService.running
-        statusPill.text = if (on) "● Ativo" else "● Parado"
-        statusPill.background = rounded(if (on) green else red, dp(20))
-        toggle.text = if (on) "Parar" else "Iniciar"
-
+    private fun pulsoState(): Pair<String, Int> {
         val music = BridgeService.link?.browseState
-        pulsoState.setState(
-            when {
-                !on -> "Elo parado" to muted
-                music == "connected" -> "Symfonium conectado" to green
-                music == "connecting" -> "Conectando ao Symfonium..." to amber
-                else -> "Abra o Symfonium" to amber
-            }
-        )
-
-        val feed = BridgeService.feed
-        claudeState.setState(
-            if (!on || feed == null) "Elo parado" to muted
-            else {
-                val (events, five, week) = feed.summary()
-                val usage = if (five != null && !five.isNaN()) "5h ${five.toInt()}% · semana ${week?.toInt() ?: 0}%"
-                else "sem dados do plano"
-                val remote = if (feed.remote) " · responde pela pulseira" else ""
-                "$events avisos · $usage$remote" to (if (feed.remote) teal else green)
-            }
-        )
-
-        val (chats, answerable) = WhatsApp.counts()
-        recadoState.setState(
-            when {
-                permissionRows.firstOrNull()?.first?.invoke() == false -> "Falta liberar as notificações" to amber
-                chats == 0 -> "Nenhuma conversa ainda" to muted
-                else -> "$chats conversas · $answerable podem ser respondidas" to green
-            }
-        )
-
-        val token = feed?.token
-        tokenText.text = when {
-            token == null -> "(inicie o Elo)"
-            tokenShown -> token
-            else -> "•".repeat(12) + token.takeLast(4)
-        }
-
-        for ((check, view) in permissionRows) {
-            val ok = check()
-            view.text = if (ok) "✓" else "Liberar"
-            view.setTextColor(if (ok) green else Color.BLACK)
-            view.background = if (ok) null else rounded(amber, dp(16))
+        return when {
+            !BridgeService.running -> "Elo parado" to muted
+            music == "connected" -> "Symfonium conectado" to green
+            music == "connecting" -> "Conectando ao Symfonium..." to amber
+            else -> "Abra o Symfonium" to amber
         }
     }
+
+    private fun claudeState(): Pair<String, Int> {
+        val feed = BridgeService.feed
+        if (!BridgeService.running || feed == null) return "Elo parado" to muted
+        val (events, five, week) = feed.summary()
+        val usage = if (five != null && !five.isNaN()) "5h ${five.toInt()}% · semana ${week?.toInt() ?: 0}%"
+        else "sem dados do plano"
+        return "$events avisos · $usage" + (if (feed.remote) " · responde pela pulseira" else "") to
+            (if (feed.remote) teal else green)
+    }
+
+    private fun recadoState(): Pair<String, Int> {
+        val (chats, answerable) = WhatsApp.counts()
+        return when {
+            !listenerOk() -> "Falta liberar as notificações" to amber
+            chats == 0 -> "Nenhuma conversa ainda" to muted
+            else -> "$chats conversas · $answerable podem ser respondidas" to green
+        }
+    }
+
+    private fun granted(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+
+    private fun listenerOk(): Boolean {
+        val listener = ComponentName(this, MediaNotificationListener::class.java).flattenToString()
+        return Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
+            ?.contains(listener) == true
+    }
+
+    private fun batteryOk() = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
 
     private fun startBridge() {
         startForegroundService(Intent(this, BridgeService::class.java))
@@ -305,11 +412,6 @@ class MainActivity : Activity() {
             ?: WhatsApp.DEFAULT_REPLIES
 
     // ------------------------------------------------------------ building blocks
-
-    private fun TextView.setState(s: Pair<String, Int>) {
-        text = s.first
-        setTextColor(s.second)
-    }
 
     private fun label(s: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
         text = s
@@ -332,6 +434,11 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun row(vararg views: View) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        views.forEach { addView(it) }
+    }
+
     private fun rounded(color: Int, radius: Int, stroke: Int? = null) = GradientDrawable().apply {
         setColor(color)
         cornerRadius = radius.toFloat()
@@ -345,34 +452,18 @@ class MainActivity : Activity() {
         children.forEach { addView(it) }
     }
 
-    /** Returns the row and its status line. */
-    private fun appRow(glyph: String, name: String, about: String): Pair<View, TextView> {
-        val state = label("", 13f, muted)
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(label(glyph, 17f, teal, bold = true).apply {
-                gravity = Gravity.CENTER
-                background = rounded(Color.parseColor("#123A35"), dp(12))
-            }, LinearLayout.LayoutParams(dp(44), dp(44)))
-            addView(LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(14), 0, 0, 0)
-                addView(label(name, 17f, ink, bold = true))
-                addView(label(about, 13f, muted))
-                addView(state)
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        }
-        return row to state
-    }
-
     private fun permissionRow(name: String, why: String, check: () -> Boolean, fix: () -> Unit): View {
         val badge = label("", 13f, Color.BLACK, bold = true).apply {
             gravity = Gravity.CENTER
             setPadding(dp(12), dp(6), dp(12), dp(6))
             setOnClickListener { if (!check()) fix() }
         }
-        permissionRows += check to badge
+        updaters += {
+            val ok = check()
+            badge.text = if (ok) "✓" else "Liberar"
+            badge.setTextColor(if (ok) green else Color.BLACK)
+            badge.background = if (ok) null else rounded(amber, dp(16))
+        }
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
