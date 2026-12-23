@@ -167,7 +167,7 @@ Page({
     }
     if (item.playable) {
       this.request("CONTROL", { action: "playId", id: item.id })
-        .then(() => hmUI.showToast({ text: "Tocando" }))
+        .then(() => hmApp.gotoPage({ url: "pages/index", param: JSON.stringify({}) }))
         .catch((e) => hmUI.showToast({ text: "Erro: " + String(e).slice(0, 30) }));
     }
   },

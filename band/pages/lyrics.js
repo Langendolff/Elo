@@ -1,4 +1,5 @@
 import { DEVICE_WIDTH } from "../utils/config/device";
+import { createFitText, measureHeight } from "../utils/text";
 
 const logger = DeviceRuntimeCore.HmLogger.getLogger("band_remote_lyrics");
 const { messageBuilder } = getApp()._options.globalData;
@@ -10,12 +11,13 @@ const POLL = 10; // seconds between status checks while on this page
 const SOURCE_LABEL = { file: "do arquivo", lrc: "arquivo .lrc", lrclib: "LRCLIB" };
 
 // Karaoke layout: 2 lines before, the current line, 2 lines after.
+// Each slot shrinks its font (sizes, largest first) until the line fits whole.
 const SLOTS = [
-  { y: 22, h: 44, size: 15, color: 0x555555 },
-  { y: 70, h: 52, size: 17, color: 0x888888 },
-  { y: 128, h: 112, size: 23, color: 0xffffff },
-  { y: 246, h: 52, size: 17, color: 0x888888 },
-  { y: 302, h: 44, size: 15, color: 0x555555 },
+  { y: 20, h: 44, sizes: [15, 13, 12], color: 0x555555 },
+  { y: 68, h: 54, sizes: [17, 15, 13, 12], color: 0x888888 },
+  { y: 126, h: 118, sizes: [23, 21, 19, 17, 15, 13], color: 0xffffff },
+  { y: 248, h: 54, sizes: [17, 15, 13, 12], color: 0x888888 },
+  { y: 306, h: 44, sizes: [15, 13, 12], color: 0x555555 },
 ];
 
 function now() {
@@ -136,13 +138,11 @@ Page({
 
   buildKaraoke() {
     this.state.slots = SLOTS.map((s) =>
-      this.add(hmUI.widget.TEXT, {
-        x: 8, y: s.y, w: W - 16, h: s.h,
-        color: s.color, text_size: s.size,
+      createFitText({
+        x: 6, y: s.y, w: W - 12, h: s.h,
+        color: s.color,
         align_h: hmUI.align.CENTER_H, align_v: hmUI.align.CENTER_V,
-        text_style: hmUI.text_style.WRAP,
-        text: "",
-      })
+      }, s.sizes, (type, o) => this.add(type, o))
     );
     this.state.shown = -2;
     this.drawKaraoke();
@@ -164,7 +164,7 @@ Page({
       const li = idx + s - 2;
       let text = li >= 0 && li < st.lines.length ? st.lines[li][1] : "";
       if (s === 2 && !text) text = "...";
-      st.slots[s].setProperty(hmUI.prop.TEXT, text);
+      st.slots[s].set(text);
     }
   },
 
@@ -182,9 +182,7 @@ Page({
     });
     y += 36;
     const text = this.state.lines.map((l) => l[1]).join("\n");
-    // Rough height estimate: ~13 chars per line at size 17 on 178 px, 24 px per line.
-    const rows = this.state.lines.reduce((n, l) => n + Math.max(1, Math.ceil(l[1].length / 13)), 0);
-    const h = rows * 24 + 24;
+    const h = measureHeight(text, 17, W - 20) + 24;
     this.add(hmUI.widget.TEXT, {
       x: 10, y, w: W - 20, h,
       color: 0xdddddd, text_size: 17,

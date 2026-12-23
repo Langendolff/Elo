@@ -1,4 +1,6 @@
 import { DEVICE_WIDTH } from "../utils/config/device";
+import { createFitText } from "../utils/text";
+import { coverName, hasCover, imgPath, saveCover, touch } from "../utils/covers";
 
 const logger = DeviceRuntimeCore.HmLogger.getLogger("band_remote");
 const { messageBuilder } = getApp()._options.globalData;
@@ -25,30 +27,6 @@ const COVER = 80;
 const COVER_X = Math.floor((W - COVER) / 2);
 const COVER_Y = 8;
 
-const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-function base64ToBytes(str) {
-  const lookup = {};
-  for (let i = 0; i < B64.length; i++) lookup[B64[i]] = i;
-  const clean = str.replace(/=+$/, "");
-  const out = new Uint8Array(Math.floor((clean.length * 3) / 4));
-  let o = 0;
-  for (let i = 0; i < clean.length; i += 4) {
-    const a = lookup[clean[i]], b = lookup[clean[i + 1]];
-    const c = lookup[clean[i + 2]], d = lookup[clean[i + 3]];
-    out[o++] = (a << 2) | (b >> 4);
-    if (c !== undefined) out[o++] = ((b & 15) << 4) | (c >> 2);
-    if (d !== undefined) out[o++] = ((c & 3) << 6) | d;
-  }
-  return out;
-}
-
-// Files written with hmFS.open land in the app's data dir; IMG resolves paths
-// from the assets dir, so we reach the data dir through ../../data/<APPID>/.
-const APP_HEX = ("00000000" + hmApp.packageInfo().appId.toString(16).toUpperCase()).slice(-8);
-function dataPathForImg(name) {
-  return "../../data/" + APP_HEX + "/" + name;
-}
-
 function now() {
   return Date.now();
 }
@@ -72,7 +50,6 @@ Page({
     mediaKey: "",
     busy: false,
     coverKey: "",
-    coverSeq: 0,
   },
 
   build() {
@@ -83,20 +60,17 @@ Page({
     });
     w.cover = null;
 
-    w.title = hmUI.createWidget(hmUI.widget.TEXT, {
-      x: 8, y: 92, w: W - 16, h: 46,
-      color: 0xffffff, text_size: 19,
+    w.title = createFitText({
+      x: 6, y: 92, w: W - 12, h: 50,
+      color: 0xffffff,
       align_h: hmUI.align.CENTER_H, align_v: hmUI.align.CENTER_V,
-      text_style: hmUI.text_style.WRAP,
       text: "Conectando...",
-    });
-    w.artist = hmUI.createWidget(hmUI.widget.TEXT, {
-      x: 8, y: 138, w: W - 16, h: 22,
-      color: 0xaaaaaa, text_size: 16,
+    }, [20, 18, 16, 14, 12]);
+    w.artist = createFitText({
+      x: 6, y: 142, w: W - 12, h: 20,
+      color: 0xaaaaaa,
       align_h: hmUI.align.CENTER_H, align_v: hmUI.align.CENTER_V,
-      text_style: hmUI.text_style.ELLIPSIS,
-      text: "",
-    });
+    }, [16, 14, 12]);
 
     // Tap anywhere on the bar row to seek.
     const seekArea = hmUI.createWidget(hmUI.widget.FILL_RECT, {
@@ -191,7 +165,7 @@ Page({
           this.state.mediaKey = key;
           this.setTrack(s.title || "(sem título)", s.artist || "");
         }
-        const coverKey = s.hasArt ? (s.album || "") + "|" + (s.artist || "") + "|" + key : "";
+        const coverKey = s.hasArt ? (s.album || s.title || "") + "|" + (s.artist || "") : "";
         if (coverKey !== this.state.coverKey) {
           this.state.coverKey = coverKey;
           this.loadCover(coverKey);
@@ -291,20 +265,23 @@ Page({
       this.showCover(null);
       return;
     }
+    const name = coverName(key);
+    if (hasCover(name)) {
+      touch(name);
+      this.showCover(imgPath(name));
+      return;
+    }
+    this.showCover(null);
     this.request("ART", { size: COVER })
       .then((res) => {
         if (key !== this.state.coverKey) return; // track changed meanwhile
-        const bytes = base64ToBytes(res.data);
-        // Alternate file names so the IMG widget never shows a cached old cover.
-        const name = "cover" + (this.state.coverSeq++ % 2) + ".png";
-        const fd = hmFS.open(name, hmFS.O_CREAT | hmFS.O_RDWR | hmFS.O_TRUNC);
-        hmFS.write(fd, bytes.buffer, 0, bytes.length);
-        hmFS.close(fd);
-        this.showCover(dataPathForImg(name));
+        saveCover(name, res.data);
+        this.showCover(imgPath(name));
       })
       .catch((e) => {
         logger.log("cover failed: " + e);
-        this.showCover(null);
+        // Forget the key so the next status poll tries again.
+        if (key === this.state.coverKey) this.state.coverKey = "";
       });
   },
 
@@ -318,8 +295,8 @@ Page({
   },
 
   setTrack(title, artist) {
-    this.state.w.title.setProperty(hmUI.prop.TEXT, title);
-    this.state.w.artist.setProperty(hmUI.prop.TEXT, artist || "");
+    this.state.w.title.set(title);
+    this.state.w.artist.set(artist || "");
   },
 
   info(text) {
