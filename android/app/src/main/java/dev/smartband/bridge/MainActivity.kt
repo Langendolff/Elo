@@ -47,7 +47,7 @@ class MainActivity : Activity() {
     private val amber = Color.parseColor("#FFB020")
     private val red = Color.parseColor("#FF5A5F")
 
-    private enum class Screen { HOME, PULSO, CLAUDE, RECADO, ROLE, RUMO }
+    private enum class Screen { HOME, PULSO, CLAUDE, RECADO, ROLE, RUMO, PEDIDO }
 
     private var screen = Screen.HOME
     private lateinit var scroll: ScrollView
@@ -64,6 +64,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Messages.init(this) // the on/off switches read its settings even with the Elo stopped
+        Orders.init(this)
         window.decorView.setBackgroundColor(bg)
         scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -112,6 +113,7 @@ class MainActivity : Activity() {
             Screen.RECADO -> buildRecado(content)
             Screen.ROLE -> buildRole(content)
             Screen.RUMO -> buildRumo(content)
+            Screen.PEDIDO -> buildPedido(content)
         }
         scroll.removeAllViews()
         scroll.addView(content)
@@ -168,6 +170,8 @@ class MainActivity : Activity() {
         c.addView(appCard(R.drawable.app_role, "Rolê", "Controle de vídeos curtos", Screen.ROLE, ::roleState))
         c.addView(space(10))
         c.addView(appCard(R.drawable.app_rumo, "Rumo", "Navegação a pé com o OsmAnd", Screen.RUMO, ::rumoState))
+        c.addView(space(10))
+        c.addView(appCard(R.drawable.app_pedido, "Pedido", "Entregas e corridas em andamento", Screen.PEDIDO, ::pedidoState))
 
         c.addView(sectionTitle("Elo"))
         c.addView(cardOf(
@@ -517,7 +521,68 @@ class MainActivity : Activity() {
         ))
     }
 
+    private fun buildPedido(c: LinearLayout) {
+        appHeader(c, R.drawable.app_pedido, "Pedido", "Entregas e corridas em andamento", ::pedidoState)
+
+        c.addView(sectionTitle("Permissão"))
+        c.addView(cardOf(
+            permissionRow("Acesso às notificações", "Para o Pedido acompanhar entregas e corridas",
+                ::listenerOk) { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
+        ))
+
+        c.addView(sectionTitle("Vibrar na pulseira"))
+        val alertLabel = label("", 15f, ink)
+        val alertBtn = flatButton("") {
+            Orders.alert = !Orders.alert
+            refresh()
+        }
+        c.addView(cardOf(
+            label("Os apps atualizam a mesma notificação a cada etapa, e o Zepp não repassa essas " +
+                "atualizações. Com isso ligado, o Elo manda um aviso curto a cada mudança e a pulseira vibra. " +
+                "No app Zepp, deixe os avisos do Elo ligados.", 14f, muted),
+            space(10), alertLabel, alertBtn,
+        ))
+        updaters += {
+            val on = Orders.alert
+            alertLabel.text = if (on) "Ligado" else "Desligado"
+            alertLabel.setTextColor(if (on) teal else muted)
+            alertBtn.text = if (on) "Desligar" else "Ligar"
+        }
+
+        c.addView(sectionTitle("Apps"))
+        val rows = Orders.APPS.flatMapIndexed { i, app ->
+            listOfNotNull(if (i > 0) divider() else null,
+                toggleRow("${app.label}  ·  ${app.kind}", { Orders.isOn(app.id) }) {
+                    Orders.setOn(this, app.id, !Orders.isOn(app.id))
+                })
+        }
+        c.addView(cardOf(*rows.toTypedArray()))
+
+        c.addView(sectionTitle("Pedidos"))
+        c.addView(cardOf(
+            label("Só entram notificações de acompanhamento (pedido, entrega, corrida, pacote). " +
+                "Promoções e cupons ficam de fora. Pedidos encerrados somem da pulseira depois de 6 horas.",
+                14f, muted),
+            space(4),
+            flatButton("Limpar pedidos") {
+                Orders.clear()
+                toast("Pedidos apagados da pulseira")
+                refresh()
+            },
+        ))
+    }
+
     // ------------------------------------------------------------ live state
+
+    private fun pedidoState(): Pair<String, Int> {
+        val (open, done) = Orders.counts()
+        return when {
+            !listenerOk() -> "Falta liberar as notificações" to amber
+            open == 0 && done == 0 -> "Nenhum pedido em andamento" to muted
+            open == 0 -> "$done encerrados" to ink
+            else -> "$open em andamento" + (if (done > 0) " · $done encerrados" else "") to green
+        }
+    }
 
     private fun rumoState(): Pair<String, Int> {
         val osm = BridgeService.rumo ?: return "Elo parado" to muted
@@ -653,18 +718,22 @@ class MainActivity : Activity() {
     }
 
     /** A messaging app with an on/off pill; off hides its chats on the band. */
-    private fun appToggleRow(app: Messages.App): View {
-        val name = label(app.label, 16f, ink)
+    private fun appToggleRow(app: Messages.App): View =
+        toggleRow(app.label, { Messages.isOn(app.id) }) { Messages.setOn(this, app.id, !Messages.isOn(app.id)) }
+
+    /** A name with an on/off pill; tapping either flips it. */
+    private fun toggleRow(text: String, isOn: () -> Boolean, flipIt: () -> Unit): View {
+        val name = label(text, 16f, ink)
         val pill = label("", 13f, Color.BLACK, bold = true).apply {
             gravity = Gravity.CENTER
             setPadding(dp(12), dp(6), dp(12), dp(6))
         }
         val flip = { _: View ->
-            Messages.setOn(this, app.id, !Messages.isOn(app.id))
+            flipIt()
             refresh()
         }
         updaters += {
-            val on = Messages.isOn(app.id)
+            val on = isOn()
             pill.text = if (on) "Ligado" else "Desligado"
             pill.setTextColor(if (on) Color.BLACK else muted)
             pill.background = if (on) rounded(teal, dp(16)) else rounded(Color.TRANSPARENT, dp(16), line)

@@ -36,6 +36,7 @@ class BridgeService : Service() {
         lyrics = Lyrics(this)
         claude = ClaudeFeed(this).also { feed = it }
         Messages.init(this)
+        Orders.init(this)
         osm = OsmAndLink(this).also { rumo = it }
         server = HttpServer("127.0.0.1", PORT, ::route).also { it.start() }
         // Reachable from the local network (the PC), token-protected, Claude endpoints only.
@@ -89,6 +90,7 @@ class BridgeService : Service() {
         // /msg/ since Telegram; /wa/ kept for band apps installed before.
         if (path.startsWith("/msg/")) return routeMessages(path.removePrefix("/msg"), q)
         if (path.startsWith("/wa/")) return routeMessages(path.removePrefix("/wa"), q)
+        if (path.startsWith("/orders/")) return routeOrders(path, q)
         if (path.startsWith("/nav/")) return HttpResponse.json(routeNav(path, q).toString())
         if (path.startsWith("/reels/")) {
             return HttpResponse.json(VideoRemoteService.handle(path.removePrefix("/reels/"), q).toString())
@@ -175,6 +177,17 @@ class BridgeService : Service() {
             "/read" -> HttpResponse.json(Messages.markRead(key).toString())
             "/replies" -> HttpResponse.json(Messages.repliesJson(this).toString())
             "/clear" -> { Messages.clear(); HttpResponse.json("""{"ok":true}""") }
+            else -> HttpResponse.error(404, "unknown path $path")
+        }
+    }
+
+    private fun routeOrders(path: String, q: Map<String, String>): HttpResponse {
+        val key = q["key"] ?: ""
+        return when (path) {
+            "/orders/list" -> HttpResponse.json(Orders.listJson().toString())
+            "/orders/order" -> Orders.orderJson(key)
+                ?.let { HttpResponse.json(it.toString()) } ?: HttpResponse.error(404, "pedido não encontrado")
+            "/orders/hide" -> HttpResponse.json(Orders.hide(key).toString())
             else -> HttpResponse.error(404, "unknown path $path")
         }
     }

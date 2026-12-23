@@ -6,7 +6,7 @@
 
 Este repositório tem apps próprios para a **Amazfit Band 7** (Zepp OS 1.0) e o **Elo**, um app Android que liga a pulseira ao celular.
 
-A pulseira não tem internet, GPS nem acesso aos outros apps do celular. Por isso, cada app da pulseira só mostra a tela e manda pedidos, e quem faz o trabalho é o Elo no celular: controlar o player, ler as mensagens do WhatsApp, Telegram, Instagram e Discord, falar com o OsmAnd, receber os avisos do Claude Code.
+A pulseira não tem internet, GPS nem acesso aos outros apps do celular. Por isso, cada app da pulseira só mostra a tela e manda pedidos, e quem faz o trabalho é o Elo no celular: controlar o player, ler as mensagens do WhatsApp, Telegram, Instagram e Discord, falar com o OsmAnd, acompanhar entregas e corridas, receber os avisos do Claude Code.
 
 ```
  Band 7 (app da pulseira)
@@ -30,6 +30,7 @@ A pulseira não tem internet, GPS nem acesso aos outros apps do celular. Por iss
 | <img src="recado-band/assets/band7/icon.png" width="40"> | **Recado** | `recado-band/` | Ler e responder conversas do WhatsApp, Telegram, Instagram e Discord |
 | <img src="role-band/assets/band7/icon.png" width="40"> | **Rolê** | `role-band/` | Controle remoto de vídeos curtos (Shorts, Reels, TikTok) |
 | <img src="rumo-band/assets/band7/icon.png" width="40"> | **Rumo** | `rumo-band/` | Navegação a pé, curva a curva, com o OsmAnd |
+| <img src="pedido-band/assets/band7/icon.png" width="40"> | **Pedido** | `pedido-band/` | Entregas, corridas e encomendas em andamento |
 
 ### Pulso: música
 
@@ -64,6 +65,13 @@ A pulseira não tem internet, GPS nem acesso aos outros apps do celular. Por iss
 - Na pulseira: lugares salvos (adicionados no Elo) ou busca pelo teclado T9, e depois a tela de navegação com **seta da próxima curva**, distância, nome da rua e quanto falta (distância e tempo).
 - **Vibra** uns 40 m antes de cada curva e ao chegar.
 
+### Pedido: entregas e corridas
+
+- Acompanha os pedidos pelas **notificações** do iFood, Rappi, Uber Eats, Uber, 99, inDrive, Mercado Livre, Shopee, Amazon e AliExpress. No Elo dá para desligar cada app.
+- Na pulseira: a lista do que está em andamento ("Saiu para entrega", "Motorista a 3 min"), com barra de progresso quando o app informa. Tocar num pedido mostra o status completo e as etapas com horário.
+- Os apps reescrevem a mesma notificação a cada etapa, e o Zepp não repassa isso. Então o Elo manda um **aviso curto a cada mudança** e a pulseira vibra (dá para desligar no Elo).
+- Promoções e cupons desses apps ficam de fora. Pedidos encerrados somem depois de 6 horas.
+
 ## Elo (app Android)
 
 Fica em `android/`. É escrito em Kotlin, **sem dependências**, com minSdk 31.
@@ -71,7 +79,7 @@ Fica em `android/`. É escrito em Kotlin, **sem dependências**, com minSdk 31.
 - Roda como serviço em primeiro plano, com um servidor HTTP em `127.0.0.1:8765` para os apps da pulseira e outro em `0.0.0.0:8766` (com token) para o PC.
 - A tela inicial lista os apps da pulseira com o estado de cada um. Tocar num app abre as configurações dele: player fixo, respostas prontas, lugares salvos, permissões...
 - Permissões usadas (cada tela do app explica para que serve cada uma):
-  - **Acesso às notificações:** controlar os players e ler as mensagens do Recado.
+  - **Acesso às notificações:** controlar os players, ler as mensagens do Recado e acompanhar os pedidos do Pedido.
   - **Música e arquivos:** Biblioteca do celular e letras.
   - **Sobrepor a outros apps:** abrir uma música no player a partir da pulseira.
   - **Acessibilidade:** os gestos do Rolê.
@@ -99,7 +107,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 **Apps da pulseira:** o `zeus` (zeus-cli) precisa estar logado, e o modo de desenvolvedor precisa estar ativo no app Zepp (Perfil → Band 7 → Modo de desenvolvedor).
 
 ```sh
-cd rumo-band            # ou band/, claude-band/, recado-band/, role-band/
+cd rumo-band            # ou band/, claude-band/, recado-band/, role-band/, pedido-band/
 npm install             # na primeira vez
 mise exec -- zeus preview
 ```

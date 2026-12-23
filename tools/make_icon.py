@@ -1,4 +1,4 @@
-"""Draws the app icons: 'bars' (Pulso: orange disc, white bars) and 'prompt' (Claude: dark disc, orange >_)."""
+"""Draws the app icons; the styles are listed at the bottom."""
 import struct, sys, zlib
 
 def render_bars(size, ss=4):
@@ -253,6 +253,36 @@ def render_arrow(size, ss=4):
     return finish(acc, size, ss)
 
 
+def render_bag(size, ss=4):
+    """'Pedido': amber disc with a white delivery bag (handle on top) and an amber check on it."""
+    n = size * ss
+    top, bottom = (255, 190, 60), (240, 130, 30)
+    white = (255, 255, 255)
+    acc = [[0, 0, 0, 0] for _ in range(size * size)]
+    bx0, by0, bx1, by1, r = 0.27, 0.37, 0.73, 0.76, 0.05
+    check = [(0.39, 0.57, 0.47, 0.65), (0.47, 0.65, 0.62, 0.49)]
+    for py in range(n):
+        v = (py + 0.5) / n
+        for px in range(n):
+            u = (px + 0.5) / n
+            if (u - 0.5) ** 2 + (v - 0.5) ** 2 > 0.25:
+                continue
+            col = [top[i] + (bottom[i] - top[i]) * v for i in range(3)]
+            cx = min(max(u, bx0 + r), bx1 - r)
+            cy = min(max(v, by0 + r), by1 - r)
+            body = (u - cx) ** 2 + (v - cy) ** 2 <= r * r
+            # handle: a ring's upper half above the bag
+            d = ((u - 0.5) ** 2 + (v - 0.37) ** 2) ** 0.5
+            handle = v <= 0.38 and 0.10 <= d <= 0.145
+            if body or handle:
+                col = list(white)
+            if body and min(seg_dist(u, v, *c) for c in check) <= 0.035:
+                col = [top[i] + (bottom[i] - top[i]) * v for i in range(3)]
+            a = acc[(py // ss) * size + px // ss]
+            a[0] += col[0]; a[1] += col[1]; a[2] += col[2]; a[3] += 1
+    return finish(acc, size, ss)
+
+
 def finish(acc, size, ss):
     k = ss * ss
     rows = b""
@@ -268,7 +298,7 @@ def finish(acc, size, ss):
 STYLES = {"bars": lambda s: render_bars(s), "prompt": lambda s: render_prompt(s),
           "bot": lambda s: render_bot(s), "hub": lambda s: render_hub(s),
           "bubble": lambda s: render_bubble(s), "reels": lambda s: render_reels(s),
-          "arrow": lambda s: render_arrow(s)}
+          "arrow": lambda s: render_arrow(s), "bag": lambda s: render_bag(s)}
 
 
 def write_png(path, size, style="bars"):
@@ -280,7 +310,7 @@ def write_png(path, size, style="bars"):
             + chunk(b"IEND", b""))
     open(path, "wb").write(data)
 
-# usage: make_icon.py out.png:96[:style] ...   (styles: bars = Pulso, hub = Elo bridge, bubble = Recado, reels = Rolê, arrow = Rumo, bot / prompt = unused alternatives)
+# usage: make_icon.py out.png:96[:style] ...   (styles: bars = Pulso, hub = Elo bridge, bubble = Recado, reels = Rolê, arrow = Rumo, bag = Pedido, bot / prompt = unused alternatives)
 for arg in sys.argv[1:]:
     parts = arg.split(":")
     path, size = parts[0], int(parts[1])
