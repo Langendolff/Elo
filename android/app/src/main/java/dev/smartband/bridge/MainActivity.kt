@@ -164,7 +164,11 @@ class MainActivity : Activity() {
         c.addView(sectionTitle("Elo"))
         c.addView(cardOf(
             permissionRow("Bateria sem restrição", "Para o Elo não ser fechado em segundo plano",
-                ::batteryOk) { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) },
+                ::batteryOk) {
+                // Direct "Permitir" dialog; personal app, not on the Play Store.
+                startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:$packageName")))
+            },
             divider(),
             permissionRow("Avisos do Elo", "Para a pulseira vibrar com o Claude", {
                 granted(Manifest.permission.POST_NOTIFICATIONS)
