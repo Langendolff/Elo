@@ -25,7 +25,7 @@ class BridgeService : Service() {
         )
         val notification = Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle("Pulso: ponte ativa")
+            .setContentTitle("Elo: pulseira conectada ao celular")
             .setContentText("127.0.0.1:$PORT")
             .setOngoing(true)
             .build()

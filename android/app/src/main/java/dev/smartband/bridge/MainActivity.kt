@@ -26,11 +26,11 @@ class MainActivity : Activity() {
             setPadding(pad, pad * 3, pad, pad)
             addView(info)
             addView(Button(context).apply {
-                text = "Iniciar ponte"
+                text = "Iniciar Elo"
                 setOnClickListener { startBridge() }
             })
             addView(Button(context).apply {
-                text = "Parar ponte"
+                text = "Parar Elo"
                 setOnClickListener { stopService(Intent(context, BridgeService::class.java)); refresh() }
             })
             addView(Button(context).apply {
@@ -68,13 +68,13 @@ class MainActivity : Activity() {
         val granted = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
             ?.contains(listener) == true
         info.text = buildString {
-            appendLine("Ponte: ${if (BridgeService.running) "ativa em 127.0.0.1:${BridgeService.PORT}" else "parada"}")
+            appendLine("Elo: ${if (BridgeService.running) "ativa em 127.0.0.1:${BridgeService.PORT}" else "parada"}")
             appendLine("Acesso a notificações: ${if (granted) "sim" else "não"}")
             appendLine("Biblioteca de músicas: ${if (checkSelfPermission(Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED) "sim" else "não"}")
             appendLine("Todos os arquivos (.lrc): ${if (android.os.Environment.isExternalStorageManager()) "sim" else "não"}")
             appendLine()
             appendLine("Claude Code (rede local):")
-            appendLine("porta ${ClaudeFeed.LAN_PORT}, token: ${BridgeService.feed?.token ?: "(inicie a ponte)"}")
+            appendLine("porta ${ClaudeFeed.LAN_PORT}, token: ${BridgeService.feed?.token ?: "(inicie o Elo)"}")
             appendLine()
             appendLine("Teste no PC:")
             appendLine("adb forward tcp:${BridgeService.PORT} tcp:${BridgeService.PORT}")

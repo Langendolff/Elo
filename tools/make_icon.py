@@ -121,6 +121,37 @@ def render_bot(size, ss=4):
     return finish(acc, size, ss)
 
 
+def render_hub(size, ss=4):
+    """'Elo' (the phone bridge): teal disc, a centre node linked to three satellites."""
+    n = size * ss
+    top, bottom = (38, 196, 170), (20, 110, 140)
+    white = (255, 255, 255)
+    import math
+    cx = cy = 0.5
+    sats = [(cx + 0.27 * math.cos(math.radians(a)), cy + 0.27 * math.sin(math.radians(a)))
+            for a in (-90, 30, 150)]
+    acc = [[0, 0, 0, 0] for _ in range(size * size)]
+    for py in range(n):
+        v = (py + 0.5) / n
+        for px in range(n):
+            u = (px + 0.5) / n
+            if (u - 0.5) ** 2 + (v - 0.5) ** 2 > 0.25:
+                continue
+            col = [top[i] + (bottom[i] - top[i]) * (u + v) / 2 for i in range(3)]
+            d_centre = ((u - cx) ** 2 + (v - cy) ** 2) ** 0.5
+            hit = d_centre <= 0.11
+            for sx, sy in sats:
+                if ((u - sx) ** 2 + (v - sy) ** 2) ** 0.5 <= 0.075:
+                    hit = True
+                elif seg_dist(u, v, cx, cy, sx, sy) <= 0.028:
+                    hit = True
+            if hit:
+                col = list(white)
+            a = acc[(py // ss) * size + px // ss]
+            a[0] += col[0]; a[1] += col[1]; a[2] += col[2]; a[3] += 1
+    return finish(acc, size, ss)
+
+
 def finish(acc, size, ss):
     k = ss * ss
     rows = b""
@@ -134,7 +165,7 @@ def finish(acc, size, ss):
 
 
 STYLES = {"bars": lambda s: render_bars(s), "prompt": lambda s: render_prompt(s),
-          "bot": lambda s: render_bot(s)}
+          "bot": lambda s: render_bot(s), "hub": lambda s: render_hub(s)}
 
 
 def write_png(path, size, style="bars"):
@@ -146,7 +177,7 @@ def write_png(path, size, style="bars"):
             + chunk(b"IEND", b""))
     open(path, "wb").write(data)
 
-# usage: make_icon.py out.png:96[:style] ...   (styles: bars = Pulso, bot = Claude app, prompt = old Claude icon)
+# usage: make_icon.py out.png:96[:style] ...   (styles: bars = Pulso, hub = Elo bridge, bot / prompt = unused alternatives)
 for arg in sys.argv[1:]:
     parts = arg.split(":")
     path, size = parts[0], int(parts[1])
