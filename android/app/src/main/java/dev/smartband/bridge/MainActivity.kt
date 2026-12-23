@@ -395,8 +395,8 @@ class MainActivity : Activity() {
         stateListAnimator = null
         setPadding(dp(20), 0, dp(20), 0)
         setOnClickListener(onClick)
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)).apply {
-            marginEnd = dp(10)
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)).apply {
+            topMargin = dp(6); marginEnd = dp(10)
         }
     }
 
