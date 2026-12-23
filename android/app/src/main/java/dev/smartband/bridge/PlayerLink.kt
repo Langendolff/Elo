@@ -123,6 +123,8 @@ class PlayerLink(private val context: Context) {
         browseState = "idle"
     }
 
+    private fun sessionOf(pkg: String): MediaController? = sessions().firstOrNull { it.packageName == pkg }
+
     private fun sessions(): List<MediaController> = try {
         context.getSystemService(MediaSessionManager::class.java)
             .getActiveSessions(ComponentName(context, MediaNotificationListener::class.java))
@@ -238,7 +240,7 @@ class PlayerLink(private val context: Context) {
     fun control(action: String, query: Map<String, String>): JSONObject = onMain {
         val localId = query["id"]?.takeIf { action == "playId" && it.startsWith("local:track:") }
         if (localId != null && controller() == null) {
-            return@onMain local.play(localId, null, preferred.takeIf { it != AUTO })
+            return@onMain local.play(localId, null, preferred.takeIf { it != AUTO }, ::sessionOf)
         }
         val c = controller() ?: return@onMain JSONObject().put("error", "no-controller")
         val t = c.transportControls
@@ -252,7 +254,7 @@ class PlayerLink(private val context: Context) {
             "playId" -> {
                 val id = query["id"] ?: return@onMain err("missing id")
                 if (id.startsWith("local:track:")) {
-                    return@onMain local.play(id, c, preferred.takeIf { it != AUTO })
+                    return@onMain local.play(id, c, preferred.takeIf { it != AUTO }, ::sessionOf)
                 }
                 t.playFromMediaId(id, null)
             }
