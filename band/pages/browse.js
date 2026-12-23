@@ -16,7 +16,7 @@ const ACCENT = 0xfc6950;
 const ACCENT_PRESSED = 0xfeb4a8;
 
 /**
- * Generic list page for one node of Symfonium's browse tree.
+ * Generic list page for one node of the current player's browse tree.
  * Param (JSON string): { id?: string, title?: string } — no id means the root.
  */
 Page({

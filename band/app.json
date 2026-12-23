@@ -10,7 +10,7 @@
     },
     "icon": "icon.png",
     "vender": "smartband",
-    "description": "Controle o Symfonium pela Band 7: capa, letra, biblioteca e volume"
+    "description": "Controle qualquer player de música pela Band 7: capa, letra, biblioteca e volume"
   },
   "permissions": [],
   "runtime": {

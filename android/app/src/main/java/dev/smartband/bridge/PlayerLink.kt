@@ -24,7 +24,9 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Talks to the music player (Symfonium) through the platform media APIs.
+ * Talks to any music player through the platform media APIs: controls the
+ * active media session (needs notification access) and browses the player's
+ * library when it offers a MediaBrowserService.
  * Every MediaBrowser/MediaController call runs on the main looper; HTTP threads
  * block on [onMain] until the result is ready.
  */
@@ -40,29 +42,56 @@ class PlayerLink(private val context: Context) {
     @Volatile var browseState: String = "idle"
         private set
 
+    /** Package the browse connection belongs to. */
+    @Volatile var browsePackage: String? = null
+        private set
+
     /** Descriptions seen while browsing, so /icon can serve their artwork. */
     private val seenItems = ConcurrentHashMap<String, MediaDescription>()
 
+    private val prefs = context.getSharedPreferences("pulso", Context.MODE_PRIVATE)
+
+    /** "auto" (follow whatever is playing) or a player package chosen in Elo. */
+    var preferred: String
+        get() = prefs.getString("player", AUTO) ?: AUTO
+        set(v) {
+            prefs.edit().putString("player", v).apply()
+            connect()
+        }
+
     // ---------------------------------------------------------------- connection
 
+    /** (Re)connects the browse connection to the current player, if it supports browsing. */
     fun connect() = main.post {
-        if (browser?.isConnected == true || browseState == "connecting") return@post
+        val target = browseTarget() ?: run {
+            if (browser == null) browseState = "unsupported"
+            return@post
+        }
+        if (target.packageName == browsePackage &&
+            (browser?.isConnected == true || browseState == "connecting")) return@post
+        browser?.disconnect()
+        browserController = null
+        childCache.clear()
+        browsePackage = target.packageName
         browseState = "connecting"
-        val b = MediaBrowser(
-            context,
-            ComponentName(PLAYER_PACKAGE, PLAYER_BROWSER_SERVICE),
+        var b: MediaBrowser? = null
+        b = MediaBrowser(
+            context, target,
             object : MediaBrowser.ConnectionCallback() {
                 override fun onConnected() {
-                    val bb = browser ?: return
+                    val bb = b ?: return
+                    if (browser !== bb) return
                     browseState = "connected"
                     browserController = MediaController(context, bb.sessionToken)
-                    Log.i(TAG, "browse connected, root=${bb.root}")
+                    Log.i(TAG, "browse connected to ${target.packageName}, root=${bb.root}")
                 }
                 override fun onConnectionFailed() {
+                    if (browser !== b) return
                     browseState = "refused"
-                    Log.w(TAG, "browse connection refused by player")
+                    Log.w(TAG, "browse connection refused by ${target.packageName}")
                 }
                 override fun onConnectionSuspended() {
+                    if (browser !== b) return
                     browseState = "suspended"
                     browserController = null
                 }
@@ -77,21 +106,72 @@ class PlayerLink(private val context: Context) {
         browser?.disconnect()
         browser = null
         browserController = null
+        browsePackage = null
         browseState = "idle"
     }
 
-    /** Prefer the browse connection; fall back to the player's active session
-     *  (needs notification access granted to this app). */
+    private fun sessions(): List<MediaController> = try {
+        context.getSystemService(MediaSessionManager::class.java)
+            .getActiveSessions(ComponentName(context, MediaNotificationListener::class.java))
+    } catch (e: SecurityException) {
+        emptyList() // notification access not granted
+    }
+
+    /**
+     * The player to control: the chosen one, or (auto) whichever is playing,
+     * else the most recently active session, else the browse connection.
+     */
     private fun controller(): MediaController? {
-        browserController?.let { return it }
-        return try {
-            val msm = context.getSystemService(MediaSessionManager::class.java)
-            val listener = ComponentName(context, MediaNotificationListener::class.java)
-            val sessions = msm.getActiveSessions(listener)
-            sessions.firstOrNull { it.packageName == PLAYER_PACKAGE } ?: sessions.firstOrNull()
-        } catch (e: SecurityException) {
-            null
+        val all = sessions()
+        val pref = preferred
+        if (pref != AUTO) {
+            return all.firstOrNull { it.packageName == pref }
+                ?: browserController?.takeIf { browsePackage == pref }
         }
+        return all.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+            ?: all.firstOrNull()
+            ?: browserController
+    }
+
+    /** MediaBrowserService of [pkg], if it has one. */
+    private fun browseService(pkg: String): ComponentName? {
+        val intent = android.content.Intent("android.media.browse.MediaBrowserService").setPackage(pkg)
+        val info = context.packageManager.queryIntentServices(intent, 0).firstOrNull()?.serviceInfo
+            ?: return null
+        return ComponentName(info.packageName, info.name)
+    }
+
+    private fun browseTarget(): ComponentName? {
+        val pref = preferred
+        val candidates = listOfNotNull(
+            if (pref != AUTO) pref else controller()?.packageName,
+            browsePackage,
+            PLAYER_PACKAGE,
+        )
+        return candidates.firstNotNullOfOrNull { browseService(it) }
+    }
+
+    /** Players for Elo's picker: apps with a media session now or a browse service. */
+    fun players(): List<Pair<String, String>> {
+        val pm = context.packageManager
+        val pkgs = LinkedHashSet<String>()
+        onMain { sessions() }.forEach { pkgs += it.packageName }
+        pm.queryIntentServices(android.content.Intent("android.media.browse.MediaBrowserService"), 0)
+            .forEach { pkgs += it.serviceInfo.packageName }
+        return pkgs.filter { it != context.packageName }.map { it to label(it) }.sortedBy { it.second.lowercase() }
+    }
+
+    fun label(pkg: String): String = try {
+        val pm = context.packageManager
+        pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+    } catch (e: Exception) {
+        pkg
+    }
+
+    /** For Elo: (player name or null, state word). */
+    fun summary(): Pair<String?, String> = onMain {
+        val c = controller()
+        (c?.packageName?.let(::label)) to (stateName(c?.playbackState?.state))
     }
 
     // ---------------------------------------------------------------- endpoints
@@ -99,6 +179,7 @@ class PlayerLink(private val context: Context) {
     fun health(): JSONObject = onMain {
         JSONObject()
             .put("browse", browseState)
+            .put("browsePackage", browsePackage ?: JSONObject.NULL)
             .put("root", browser?.takeIf { it.isConnected }?.root ?: JSONObject.NULL)
             .put("controller", when {
                 browserController != null -> "browse"
@@ -111,8 +192,12 @@ class PlayerLink(private val context: Context) {
         val c = controller() ?: return@onMain JSONObject().put("error", "no-controller")
         val md = c.metadata
         val st = c.playbackState
+        // Keep the browse connection on the player being controlled.
+        if (c.packageName != browsePackage && browseService(c.packageName) != null) connect()
         JSONObject()
             .put("player", c.packageName)
+            .put("playerName", label(c.packageName))
+            .put("canBrowse", browseService(c.packageName) != null)
             .put("state", stateName(st?.state))
             .put("position", st?.let { currentPosition(it) } ?: 0)
             .put("duration", md?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0)
@@ -166,7 +251,8 @@ class PlayerLink(private val context: Context) {
     /** A slice of a browse node's children. Waits up to 8 s for the player to answer. */
     fun browse(parentId: String?, offset: Int, limit: Int): JSONObject {
         val id = parentId ?: onMain { browser?.takeIf { it.isConnected }?.root }
-            ?: return err("browse not connected ($browseState)")
+            ?: return err(if (browseState == "unsupported" || browseState == "refused")
+                "Este player não deixa navegar pela biblioteca" else "Conectando à biblioteca do player...")
         val cached = childCache[id]?.takeIf { System.currentTimeMillis() - it.first < CACHE_MS }?.second
         val all = cached ?: loadChildren(id).let { res ->
             res.optJSONArray("items")?.also { childCache[id] = System.currentTimeMillis() to it }
@@ -291,7 +377,8 @@ class PlayerLink(private val context: Context) {
     companion object {
         private const val TAG = "BandBridge"
         private const val CACHE_MS = 60_000L
+        const val AUTO = "auto"
+        /** Fallback browse target when nothing else is known (the user's usual player). */
         const val PLAYER_PACKAGE = "app.symfonik.music.player"
-        const val PLAYER_BROWSER_SERVICE = "app.symfonik.core.playback.service.PlayerService"
     }
 }

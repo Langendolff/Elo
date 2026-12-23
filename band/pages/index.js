@@ -220,7 +220,7 @@ Page({
         this.state.busy = false;
         this.state.sinceUpdate = 0;
         if (s.error) {
-          this.setTrack("Abra o Symfonium", "");
+          this.setTrack("Abra um player de música", "");
           this.setPlaying(false);
           this.info("");
           return;
@@ -240,7 +240,8 @@ Page({
           this.loadCover(coverKey);
         }
         if (now() > this.state.volumeHoldUntil) this.setVolume(s.volume, s.maxVolume);
-        this.info("");
+        this.state.canBrowse = s.canBrowse !== false;
+        this.info(s.playerName || ""); // which app is being controlled
         this.drawProgress();
       })
       .catch((e) => {

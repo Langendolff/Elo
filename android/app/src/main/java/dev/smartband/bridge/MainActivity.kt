@@ -155,7 +155,7 @@ class MainActivity : Activity() {
         })
 
         c.addView(sectionTitle("Apps na pulseira"))
-        c.addView(appCard(R.drawable.app_pulso, "Pulso", "Música do Symfonium", Screen.PULSO, ::pulsoState))
+        c.addView(appCard(R.drawable.app_pulso, "Pulso", "Controle de música", Screen.PULSO, ::pulsoState))
         c.addView(space(10))
         c.addView(appCard(R.drawable.app_claude, "Claude", "Avisos e uso do Claude Code", Screen.CLAUDE, ::claudeState))
         c.addView(space(10))
@@ -227,9 +227,38 @@ class MainActivity : Activity() {
     }
 
     private fun buildPulso(c: LinearLayout) {
-        appHeader(c, R.drawable.app_pulso, "Pulso", "Controle do Symfonium, capas e letras", ::pulsoState)
+        appHeader(c, R.drawable.app_pulso, "Pulso", "Controle de música, capas e letras", ::pulsoState)
+
+        c.addView(sectionTitle("Player"))
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        c.addView(cardOf(
+            label("No automático, o Pulso controla o player que estiver tocando. " +
+                "Fixe um player para a pulseira sempre falar com ele.", 14f, muted),
+            space(8), list,
+        ))
+        fun fillPlayers() {
+            list.removeAllViews()
+            val link = BridgeService.link ?: return
+            val options = listOf(PlayerLink.AUTO to "Automático (o que estiver tocando)") + link.players()
+            options.forEach { (pkg, name) ->
+                val selected = link.preferred == pkg
+                list.addView(label((if (selected) "●  " else "○  ") + name, 16f, if (selected) teal else ink).apply {
+                    setPadding(0, dp(10), 0, dp(10))
+                    setOnClickListener {
+                        link.preferred = pkg
+                        fillPlayers()
+                        refresh()
+                    }
+                })
+            }
+        }
+        fillPlayers()
+
         c.addView(sectionTitle("Permissões"))
         c.addView(cardOf(
+            permissionRow("Controlar players", "Acesso às notificações: deixa o Pulso ver o que está tocando",
+                ::listenerOk) { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
+            divider(),
             permissionRow("Biblioteca de músicas", "Para achar as letras nos arquivos", {
                 granted(Manifest.permission.READ_MEDIA_AUDIO)
             }) { requestPermissions(arrayOf(Manifest.permission.READ_MEDIA_AUDIO), 2) },
@@ -243,8 +272,10 @@ class MainActivity : Activity() {
         ))
         c.addView(sectionTitle("Dica"))
         c.addView(cardOf(label(
-            "O Symfonium precisa estar aberto (pode ficar em segundo plano) para a pulseira " +
-                "navegar na biblioteca. As letras vêm das tags dos arquivos e, se faltar, do LRCLIB.",
+            "Tocar, pausar, pular, volume, capa e letra funcionam com qualquer player. " +
+                "A biblioteca na pulseira depende do player permitir navegação (o Symfonium " +
+                "permite; alguns serviços de streaming não). As letras vêm das tags dos " +
+                "arquivos e, se faltar, do LRCLIB.",
             14f, muted)))
     }
 
@@ -366,12 +397,15 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------ live state
 
     private fun pulsoState(): Pair<String, Int> {
-        val music = BridgeService.link?.browseState
+        val link = BridgeService.link ?: return "Elo parado" to muted
+        if (!BridgeService.running) return "Elo parado" to muted
+        if (!listenerOk()) return "Falta liberar as notificações" to amber
+        val (name, state) = link.summary()
+        val fixed = if (link.preferred != PlayerLink.AUTO) " (fixo)" else ""
         return when {
-            !BridgeService.running -> "Elo parado" to muted
-            music == "connected" -> "Symfonium conectado" to green
-            music == "connecting" -> "Conectando ao Symfonium..." to amber
-            else -> "Abra o Symfonium" to amber
+            name == null -> "Nenhum player aberto" to muted
+            state == "playing" -> "$name tocando$fixed" to green
+            else -> "$name pausado$fixed" to ink
         }
     }
 
