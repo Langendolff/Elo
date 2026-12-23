@@ -28,6 +28,8 @@ import java.util.concurrent.atomic.AtomicReference
  * Every MediaBrowser/MediaController call runs on the main looper; HTTP threads
  * block on [onMain] until the result is ready.
  */
+data class Track(val title: String, val artist: String?, val album: String?, val durationMs: Long)
+
 class PlayerLink(private val context: Context) {
 
     private val main = Handler(Looper.getMainLooper())
@@ -119,6 +121,18 @@ class PlayerLink(private val context: Context) {
             .put("album", md?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: JSONObject.NULL)
             .put("mediaId", md?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID) ?: JSONObject.NULL)
             .put("hasArt", md?.let { artBitmap(it) != null || artUri(it) != null } ?: false)
+    }
+
+    /** Title, artist, album and duration of the current track, or null. */
+    fun currentTrack(): Track? = onMain {
+        val md = controller()?.metadata ?: return@onMain null
+        val title = md.getString(MediaMetadata.METADATA_KEY_TITLE) ?: return@onMain null
+        Track(
+            title,
+            md.getString(MediaMetadata.METADATA_KEY_ARTIST),
+            md.getString(MediaMetadata.METADATA_KEY_ALBUM),
+            md.getLong(MediaMetadata.METADATA_KEY_DURATION),
+        )
     }
 
     fun control(action: String, query: Map<String, String>): JSONObject = onMain {

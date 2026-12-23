@@ -12,6 +12,7 @@ import android.os.IBinder
 class BridgeService : Service() {
 
     private lateinit var player: PlayerLink
+    private lateinit var lyrics: Lyrics
     private var server: HttpServer? = null
 
     override fun onCreate() {
@@ -29,6 +30,7 @@ class BridgeService : Service() {
         startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
 
         player = PlayerLink(this).also { it.connect() }
+        lyrics = Lyrics(this)
         server = HttpServer(PORT, ::route).also { it.start() }
         running = true
     }
@@ -62,6 +64,12 @@ class BridgeService : Service() {
                     (q["limit"]?.toIntOrNull() ?: 20).coerceIn(1, 50),
                 ).toString()
             )
+            path == "/lyrics" -> {
+                val t = player.currentTrack() ?: return HttpResponse.error(404, "nothing playing")
+                val res = lyrics.find(t.title, t.artist, t.album, t.durationMs).toJson()
+                HttpResponse.json(res.put("title", t.title).put("artist", t.artist ?: "").toString())
+            }
+            path == "/lyrics/clear" -> { lyrics.clearCache(); HttpResponse.json("""{"ok":true}""") }
             path == "/art" -> png(player.art(q["size"]?.toIntOrNull() ?: 120))
             path == "/icon" -> png(player.icon(q["id"] ?: "", q["size"]?.toIntOrNull() ?: 64))
             else -> HttpResponse.error(404, "unknown path $path")

@@ -14,6 +14,7 @@ async function bridgeGet(path) {
 const ROUTES = {
   STATUS: () => "/status",
   HEALTH: () => "/health",
+  LYRICS: () => "/lyrics",
   CONTROL: (p) =>
     "/control/" + p.action + (p.id ? "?id=" + encodeURIComponent(p.id) : ""),
   BROWSE: (p) =>

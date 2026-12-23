@@ -34,15 +34,22 @@ class MainActivity : Activity() {
                 setOnClickListener { stopService(Intent(context, BridgeService::class.java)); refresh() }
             })
             addView(Button(context).apply {
+                text = "Acesso a todos os arquivos (letras .lrc)"
+                setOnClickListener {
+                    startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        android.net.Uri.parse("package:$packageName")))
+                }
+            })
+            addView(Button(context).apply {
                 text = "Acesso a notificações (opcional)"
                 setOnClickListener { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
             })
         }
         setContentView(layout)
 
-        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-        }
+        val wanted = arrayOf(Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.READ_MEDIA_AUDIO)
+            .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (wanted.isNotEmpty()) requestPermissions(wanted.toTypedArray(), 1)
         startBridge()
     }
 
@@ -63,6 +70,8 @@ class MainActivity : Activity() {
         info.text = buildString {
             appendLine("Ponte: ${if (BridgeService.running) "ativa em 127.0.0.1:${BridgeService.PORT}" else "parada"}")
             appendLine("Acesso a notificações: ${if (granted) "sim" else "não"}")
+            appendLine("Biblioteca de músicas: ${if (checkSelfPermission(Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED) "sim" else "não"}")
+            appendLine("Todos os arquivos (.lrc): ${if (android.os.Environment.isExternalStorageManager()) "sim" else "não"}")
             appendLine()
             appendLine("Teste no PC:")
             appendLine("adb forward tcp:${BridgeService.PORT} tcp:${BridgeService.PORT}")

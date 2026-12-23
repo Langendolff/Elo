@@ -98,15 +98,18 @@ Page({
     w.toggle = round(70, ">", "toggle");
     round(128, ">>", "next");
 
-    hmUI.createWidget(hmUI.widget.BUTTON, {
-      x: 17, y: 266, w: W - 34, h: 52, radius: 26,
-      text: "Biblioteca", text_size: 22,
-      normal_color: ACCENT, press_color: ACCENT_PRESSED,
-      click_func: () => hmApp.gotoPage({ url: "pages/browse", param: JSON.stringify({}) }),
-    });
+    const wide = (y, text, url) =>
+      hmUI.createWidget(hmUI.widget.BUTTON, {
+        x: 17, y, w: W - 34, h: 46, radius: 23,
+        text, text_size: 21,
+        normal_color: ACCENT, press_color: ACCENT_PRESSED,
+        click_func: () => hmApp.gotoPage({ url, param: JSON.stringify({}) }),
+      });
+    wide(262, "Biblioteca", "pages/browse");
+    wide(314, "Letra", "pages/lyrics");
 
     w.info = hmUI.createWidget(hmUI.widget.TEXT, {
-      x: 4, y: 330, w: W - 8, h: 24,
+      x: 4, y: 8, w: W - 8, h: 22,
       color: 0x666666, text_size: 14,
       align_h: hmUI.align.CENTER_H, align_v: hmUI.align.CENTER_V,
       text: "",
