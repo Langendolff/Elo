@@ -23,7 +23,7 @@ class BridgeService : Service() {
         )
         val notification = Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle("Band Bridge ativo")
+            .setContentTitle("Pulso: ponte ativa")
             .setContentText("127.0.0.1:$PORT")
             .setOngoing(true)
             .build()
