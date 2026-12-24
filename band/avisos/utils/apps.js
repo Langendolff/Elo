@@ -33,14 +33,3 @@ export function badgeOf(item) {
   if (item.src === "claude") return CLAUDE;
   return BADGES[item.app] || OTHER;
 }
-
-/** Draws the badge at (x, y); `add` creates and tracks a widget. */
-export function drawBadge(add, item, x, y, size) {
-  const b = badgeOf(item);
-  add(hmUI.widget.FILL_RECT, { x, y, w: size, h: size, radius: size / 2, color: b.color });
-  return add(hmUI.widget.TEXT, {
-    x, y, w: size, h: size, color: b.ink,
-    text_size: b.letter.length > 1 ? Math.round(size * 0.5) : Math.round(size * 0.62),
-    align_h: hmUI.align.CENTER_H, align_v: hmUI.align.CENTER_V, text: b.letter,
-  });
-}

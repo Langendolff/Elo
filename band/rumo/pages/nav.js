@@ -1,6 +1,7 @@
 import { DEVICE_WIDTH } from "../utils/config/device";
 import { showCrash } from "../utils/crash";
 import { pageRequest } from "../utils/format";
+import { openMemo, poll } from "../utils/cache";
 import { dist, mins, modeOf, turnBuzzes, turnInfo } from "../utils/geo";
 
 const { messageBuilder } = getApp()._options.globalData;
@@ -45,6 +46,7 @@ Page({
   state: {
     destroyed: false, tick: null, w: {}, turnKey: "", warned: false, arrived: false,
     nowWarned: false, wasNavigating: false, stopArmed: 0, lastBright: 0,
+    shown: {}, memo: null,
   },
 
   build() {
@@ -107,8 +109,19 @@ Page({
     }
   },
 
+  /** Sets a text only when it changed: this runs every 1.5 s. */
   text(key, value) {
+    const shown = this.state.shown;
+    if (shown[key] === value) return;
+    shown[key] = value;
     this.state.w[key].setProperty(hmUI.prop.TEXT, value);
+  },
+
+  arrow(src) {
+    const shown = this.state.shown;
+    if (shown.img === src) return;
+    shown.img = src;
+    this.state.w.img.setProperty(hmUI.prop.SRC, src);
   },
 
   poll() {
@@ -117,7 +130,8 @@ Page({
       keepScreenOn();
       st.lastBright = Date.now();
     }
-    pageRequest(this, messageBuilder, "STATUS")
+    if (!st.memo) st.memo = openMemo();
+    poll(this, messageBuilder, "STATUS", {}, st.memo)
       .then((s) => this.show(s))
       .catch((e) => this.text("words", String(e).replace("Error: ", "").slice(0, 40)));
   },
@@ -132,7 +146,7 @@ Page({
       this.text("left", "");
       this.text("street", st.wasNavigating ? "" : "Volte e escolha um destino.");
       this.text("words", st.arrived ? "Você chegou!" : "Rota encerrada");
-      st.w.img.setProperty(hmUI.prop.SRC, "turn/arrive.png");
+      this.arrow("turn/arrive.png");
       return;
     }
     st.wasNavigating = true;
@@ -147,7 +161,7 @@ Page({
         else vibrate(25);
       }
       st.arrived = true;
-      st.w.img.setProperty(hmUI.prop.SRC, "turn/arrive.png");
+      this.arrow("turn/arrive.png");
       this.text("exit", "");
       this.text("dist", "");
       this.text("words", "Você chegou!");
@@ -162,7 +176,7 @@ Page({
       return;
     }
     const info = turnInfo(t);
-    st.w.img.setProperty(hmUI.prop.SRC, info.img);
+    this.arrow(info.img);
     this.text("exit", t.type === 13 || t.type === 14 ? String(t.exit || "") : "");
     this.text("dist", dist(t.distance));
     this.text("words", info.words);

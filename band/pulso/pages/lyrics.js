@@ -1,6 +1,7 @@
 import { DEVICE_WIDTH } from "../utils/config/device";
 import { showCrash } from "../utils/crash";
 import { createFitText, measureHeight } from "../utils/text";
+import { loadCache, saveCache } from "../utils/cache";
 
 const logger = DeviceRuntimeCore.HmLogger.getLogger("band_remote_lyrics");
 const { messageBuilder } = getApp()._options.globalData;
@@ -60,7 +61,16 @@ Page({
       text_style: hmUI.text_style.WRAP,
       text: "Buscando letra...",
     });
-    this.loadStatus(true);
+    // Lyrics of the last track whose lyrics were opened: shown at once if it's still playing.
+    const track = loadCache("track");
+    const saved = loadCache("lyrics");
+    if (track && saved && saved.key === track.mediaKey) {
+      this.state.mediaKey = saved.key;
+      this.showLyrics(saved.res);
+      this.loadStatus(false);
+    } else {
+      this.loadStatus(true);
+    }
     this.state.tick = timer.createTimer(500, 500, () => this.onTick());
   },
 
@@ -108,20 +118,27 @@ Page({
   loadLyrics() {
     this.clearLyrics();
     this.showMessage("Buscando letra...");
+    const key = this.state.mediaKey;
     this.request("LYRICS")
       .then((res) => {
-        const lines = (res.lines || []).filter((l) => l[1] !== undefined);
-        if (!lines.length || res.source === "none" || res.source === "error") {
-          this.showMessage(res.source === "error" ? "Sem conexão para buscar a letra" : "Letra não encontrada");
-          return;
-        }
-        this.state.lines = lines;
-        this.state.synced = !!res.synced;
-        this.hideMessage();
-        if (this.state.synced) this.buildKaraoke();
-        else this.buildPlain(res);
+        if (key !== this.state.mediaKey) return; // the track changed meanwhile
+        if (res.source !== "error") saveCache("lyrics", { key, res });
+        this.showLyrics(res);
       })
       .catch((e) => this.showMessage("Erro: " + String(e).slice(0, 40)));
+  },
+
+  showLyrics(res) {
+    const lines = (res.lines || []).filter((l) => l[1] !== undefined);
+    if (!lines.length || res.source === "none" || res.source === "error") {
+      this.showMessage(res.source === "error" ? "Sem conexão para buscar a letra" : "Letra não encontrada");
+      return;
+    }
+    this.state.lines = lines;
+    this.state.synced = !!res.synced;
+    this.hideMessage();
+    if (this.state.synced) this.buildKaraoke();
+    else this.buildPlain(res);
   },
 
   onTick() {

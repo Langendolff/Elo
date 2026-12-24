@@ -3,15 +3,14 @@ import { showCrash } from "../utils/crash";
 import { createFitText } from "../utils/text";
 import { coverName, hasCover, imgPath, saveCover, touch } from "../utils/covers";
 import { go } from "../utils/nav";
+import { loadCache, saveCache } from "../utils/cache";
+import { setOnce } from "../utils/rows";
 
 const logger = DeviceRuntimeCore.HmLogger.getLogger("band_remote");
 const { messageBuilder } = getApp()._options.globalData;
 
 const W = DEVICE_WIDTH; // 194 on Band 7
 const ACCENT = 0xfc6950;
-const ACCENT_PRESSED = 0xfeb4a8;
-const BTN = 0x2c2c2e;
-const BTN_PRESSED = 0x48484a;
 
 // Layout, top to bottom (screen is 194 x 368).
 const COVER = 112; // multiple of 16; tap it to open the lyrics
@@ -21,13 +20,20 @@ const TITLE_Y = 148;
 const ARTIST_Y = 192;
 const BAR_X = 12;
 const BAR_W = W - 24;
-const BAR_Y = 222;
+const BAR_Y = 218;
 const BAR_H = 6;
-const CTRL_Y = 250;
-const VOL_Y = 304;
-const VOL_BAR_X = 62;
+// Transport: big play/pause in the middle, prev/next beside it. Icons are
+// PNGs from tools/make_buttons.py (sizes must match the files).
+const PLAY = 56;
+const SKIP = 48;
+const CTRL_Y = 246;
+const PLAY_X = Math.floor((W - PLAY) / 2);
+const SKIP_GAP = 10;
+const VOL = 36;
+const VOL_Y = 310;
+const VOL_BAR_X = 12 + VOL + 12;
 const VOL_BAR_W = W - 2 * VOL_BAR_X;
-const HINT_Y = 344;
+const HINT_Y = 348;
 const KNOB = 14; // scrub handle, shown while dragging the progress bar
 const COVER_RETRIES = 2; // failed downloads of one cover before giving up on it
 
@@ -76,6 +82,8 @@ Page({
     volumeHoldUntil: 0, // ignore polled volume briefly after a local change
     destroyed: false, // set on leave: late replies must not touch dead widgets
     timers: [],
+    shown: {}, // last value set on each often-updated widget property
+    savedKey: "",
   },
 
   build() {
@@ -120,7 +128,7 @@ Page({
 
     // ---- progress: tap, or drag and release, to seek
     const seekArea = hmUI.createWidget(hmUI.widget.FILL_RECT, {
-      x: 0, y: BAR_Y - 12, w: W, h: BAR_H + 36, color: 0x000000,
+      x: 0, y: BAR_Y - 12, w: W, h: BAR_H + 32, color: 0x000000,
     });
     w.barBg = hmUI.createWidget(hmUI.widget.FILL_RECT, {
       x: BAR_X, y: BAR_Y, w: BAR_W, h: BAR_H, radius: 3, color: 0x3a3a3c,
@@ -135,7 +143,7 @@ Page({
     w.knob.setProperty(hmUI.prop.VISIBLE, false);
     const timeText = (x, align) =>
       hmUI.createWidget(hmUI.widget.TEXT, {
-        x, y: BAR_Y + 8, w: 70, h: 18,
+        x, y: BAR_Y + 7, w: 70, h: 18,
         color: 0x888888, text_size: 13,
         align_h: align, align_v: hmUI.align.CENTER_V,
         text: "",
@@ -151,42 +159,46 @@ Page({
     });
 
     // ---- transport
-    const round = (x, text, action) =>
+    const iconBtn = (x, y, size, icon, onClick) =>
       hmUI.createWidget(hmUI.widget.BUTTON, {
-        x, y: CTRL_Y, w: 54, h: 50, radius: 25,
-        text, text_size: 22,
-        normal_color: BTN, press_color: BTN_PRESSED,
-        click_func: () => this.control(action),
+        x, y, w: size, h: size, text: "",
+        normal_src: "btn/" + icon + ".png", press_src: "btn/" + icon + "_p.png",
+        click_func: onClick,
       });
-    round(12, "<<", "prev");
-    w.toggle = round(70, ">", "toggle");
-    round(128, ">>", "next");
+    const skipY = CTRL_Y + (PLAY - SKIP) / 2;
+    iconBtn(PLAY_X - SKIP_GAP - SKIP, skipY, SKIP, "prev", () => this.control("prev"));
+    iconBtn(PLAY_X + PLAY + SKIP_GAP, skipY, SKIP, "next", () => this.control("next"));
+    // Two buttons, one shown at a time: swapping images on one BUTTON isn't
+    // reliable on API 1.0.
+    const toggle = () => this.control("toggle");
+    w.play = iconBtn(PLAY_X, CTRL_Y, PLAY, "play", toggle);
+    w.pause = iconBtn(PLAY_X, CTRL_Y, PLAY, "pause", toggle);
+    w.pause.setProperty(hmUI.prop.VISIBLE, false);
 
-    // ---- volume: [-] ▬▬▬ [+]
-    const volBtn = (x, text, action) =>
-      hmUI.createWidget(hmUI.widget.BUTTON, {
-        x, y: VOL_Y, w: 44, h: 36, radius: 18,
-        text, text_size: 24,
-        normal_color: BTN, press_color: BTN_PRESSED,
-        click_func: () => this.changeVolume(action),
-      });
-    volBtn(12, "-", "volDown");
-    volBtn(W - 12 - 44, "+", "volUp");
+    // ---- volume: (quieter) ▬▬▬ (louder)
+    iconBtn(12, VOL_Y, VOL, "vol_down", () => this.changeVolume("volDown"));
+    iconBtn(W - 12 - VOL, VOL_Y, VOL, "vol_up", () => this.changeVolume("volUp"));
     hmUI.createWidget(hmUI.widget.FILL_RECT, {
-      x: VOL_BAR_X, y: VOL_Y + 15, w: VOL_BAR_W, h: 6, radius: 3, color: 0x3a3a3c,
+      x: VOL_BAR_X, y: VOL_Y + VOL / 2 - 3, w: VOL_BAR_W, h: 6, radius: 3, color: 0x3a3a3c,
     });
     w.volFg = hmUI.createWidget(hmUI.widget.FILL_RECT, {
-      x: VOL_BAR_X, y: VOL_Y + 15, w: 0, h: 6, radius: 3, color: 0xdddddd,
+      x: VOL_BAR_X, y: VOL_Y + VOL / 2 - 3, w: 0, h: 6, radius: 3, color: 0xdddddd,
     });
 
     // ---- swipe up (or tap the hint) -> library
-    const hint = hmUI.createWidget(hmUI.widget.TEXT, {
-      x: 30, y: HINT_Y, w: W - 60, h: 20,
-      color: 0x666666, text_size: 13,
-      align_h: hmUI.align.CENTER_H, align_v: hmUI.align.CENTER_V,
-      text: "^  Biblioteca",
+    const hintArea = hmUI.createWidget(hmUI.widget.FILL_RECT, {
+      x: 40, y: HINT_Y - 4, w: W - 80, h: 20, color: 0x000000,
     });
-    hint.addEventListener(hmUI.event.CLICK_UP, openLibrary);
+    const chevron = hmUI.createWidget(hmUI.widget.IMG, {
+      x: 58, y: HINT_Y, src: "btn/chevron_up.png",
+    });
+    const hint = hmUI.createWidget(hmUI.widget.TEXT, {
+      x: 76, y: HINT_Y - 2, w: 80, h: 18,
+      color: 0x8e8e93, text_size: 13,
+      align_h: hmUI.align.LEFT, align_v: hmUI.align.CENTER_V,
+      text: "Biblioteca",
+    });
+    [hintArea, chevron, hint].forEach((r) => r.addEventListener(hmUI.event.CLICK_UP, openLibrary));
     if (typeof hmApp.registerGestureEvent === "function") {
       hmApp.registerGestureEvent((event) => {
         if (event === hmApp.gesture.UP) {
@@ -197,6 +209,7 @@ Page({
       });
     }
 
+    this.showSaved();
     this.refresh();
     this.state.tick = timer.createTimer(1000, 1000, () => this.onTick());
   },
@@ -225,6 +238,32 @@ Page({
           if (!this.state.destroyed) reject(e);
         }
       );
+    });
+  },
+
+  /** The track, cover and volume from the last opening, until the phone answers. */
+  showSaved() {
+    const s = loadCache("track");
+    if (!s) return;
+    this.state.savedKey = s.mediaKey + "#" + s.coverKey;
+    this.state.mediaKey = s.mediaKey;
+    this.setTrack(s.title, s.artist);
+    this.info(s.playerName);
+    this.setVolume(s.volume, s.maxVolume);
+    this.state.coverKey = s.coverKey;
+    this.loadCover(s.coverKey, true);
+  },
+
+  /** Saved when the track changes, not on every poll: it's a flash write. */
+  saveTrack(s) {
+    const st = this.state;
+    const key = st.mediaKey + "#" + st.coverKey;
+    if (key === st.savedKey) return;
+    st.savedKey = key;
+    saveCache("track", {
+      mediaKey: st.mediaKey, coverKey: st.coverKey,
+      title: s.title || "(sem título)", artist: s.artist || "",
+      playerName: s.playerName || "", volume: s.volume, maxVolume: s.maxVolume,
     });
   },
 
@@ -260,6 +299,7 @@ Page({
         this.state.canBrowse = s.canBrowse !== false;
         this.info(s.playerName || ""); // which app is being controlled
         this.drawProgress();
+        this.saveTrack(s);
       })
       .catch((e) => {
         this.state.busy = false;
@@ -373,7 +413,9 @@ Page({
     const pos = st.scrubbing ? st.scrubPos : this.currentPosition();
     const frac = st.duration > 0 ? pos / st.duration : 0;
     const fill = Math.round(BAR_W * frac);
-    st.w.barFg.setProperty(hmUI.prop.MORE, {
+    // This runs every second: only what changed is set.
+    const shown = st.shown;
+    setOnce(shown, "fill", st.w.barFg, hmUI.prop.MORE, {
       x: BAR_X, y: BAR_Y, w: fill, h: BAR_H, radius: 3, color: ACCENT,
     });
     if (st.scrubbing !== st.knobShown) {
@@ -386,9 +428,9 @@ Page({
         radius: KNOB / 2, color: 0xffffff,
       });
     }
-    st.w.elapsed.setProperty(hmUI.prop.COLOR, st.scrubbing ? 0xffffff : 0x888888);
-    st.w.elapsed.setProperty(hmUI.prop.TEXT, st.duration ? fmt(pos) : "");
-    st.w.total.setProperty(hmUI.prop.TEXT, st.duration ? fmt(st.duration) : "");
+    setOnce(shown, "elapsedColor", st.w.elapsed, hmUI.prop.COLOR, st.scrubbing ? 0xffffff : 0x888888);
+    setOnce(shown, "elapsed", st.w.elapsed, hmUI.prop.TEXT, st.duration ? fmt(pos) : "");
+    setOnce(shown, "total", st.w.total, hmUI.prop.TEXT, st.duration ? fmt(st.duration) : "");
   },
 
   setVolume(volume, maxVolume) {
@@ -396,8 +438,8 @@ Page({
     st.volume = volume || 0;
     st.maxVolume = maxVolume || 0;
     const frac = st.maxVolume > 0 ? st.volume / st.maxVolume : 0;
-    st.w.volFg.setProperty(hmUI.prop.MORE, {
-      x: VOL_BAR_X, y: VOL_Y + 15, w: Math.round(VOL_BAR_W * frac), h: 6, radius: 3, color: 0xdddddd,
+    setOnce(st.shown, "volume", st.w.volFg, hmUI.prop.MORE, {
+      x: VOL_BAR_X, y: VOL_Y + VOL / 2 - 3, w: Math.round(VOL_BAR_W * frac), h: 6, radius: 3, color: 0xdddddd,
     });
   },
 
@@ -405,16 +447,12 @@ Page({
     if (playing === this.state.playing && this.state.toggleDrawn) return;
     this.state.playing = playing;
     this.state.toggleDrawn = true;
-    this.state.w.toggle.setProperty(hmUI.prop.MORE, {
-      x: 70, y: CTRL_Y, w: 54, h: 50, radius: 25,
-      text: playing ? "II" : ">", text_size: 22,
-      normal_color: playing ? ACCENT : BTN,
-      press_color: playing ? ACCENT_PRESSED : BTN_PRESSED,
-      click_func: () => this.control("toggle"),
-    });
+    this.state.w.play.setProperty(hmUI.prop.VISIBLE, !playing);
+    this.state.w.pause.setProperty(hmUI.prop.VISIBLE, playing);
   },
 
-  loadCover(key) {
+  /** `cachedOnly`: show it if it's on the band, never download (the saved track at opening). */
+  loadCover(key, cachedOnly) {
     if (!key) {
       this.showCover(null);
       return;
@@ -427,6 +465,10 @@ Page({
       return;
     }
     this.showCover(null); // placeholder while it downloads
+    if (cachedOnly) {
+      this.state.coverKey = ""; // let the first status download it
+      return;
+    }
     const fails = this.state.coverFails;
     if ((fails[key] || 0) > COVER_RETRIES) return; // keep the placeholder
     this.request("ART", { size: COVER })
@@ -490,6 +532,6 @@ Page({
   },
 
   info(text) {
-    this.state.w.info.setProperty(hmUI.prop.TEXT, text || "");
+    setOnce(this.state.shown, "info", this.state.w.info, hmUI.prop.TEXT, text || "");
   },
 });

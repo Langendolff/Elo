@@ -152,12 +152,10 @@ Page({
       sub.addEventListener(hmUI.event.CLICK_UP, onClick);
     }
     if (item.browsable) {
-      hmUI.createWidget(hmUI.widget.TEXT, {
-        x: W - 28, y, w: 16, h: ROW_H,
-        color: 0x666666, text_size: 20,
-        align_h: hmUI.align.CENTER_H, align_v: hmUI.align.CENTER_V,
-        text: ">",
+      const chevron = hmUI.createWidget(hmUI.widget.IMG, {
+        x: W - 28, y: y + (ROW_H - 14) / 2, src: "btn/chevron_right.png",
       });
+      chevron.addEventListener(hmUI.event.CLICK_UP, onClick);
     }
     this.state.y += ROW_H + ROW_GAP;
   },

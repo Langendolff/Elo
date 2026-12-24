@@ -1,6 +1,7 @@
 import { DEVICE_WIDTH } from "../utils/config/device";
 import { showCrash } from "../utils/crash";
 import { pageRequest } from "../utils/format";
+import { openMemo, poll } from "../utils/cache";
 
 const { messageBuilder } = getApp()._options.globalData;
 
@@ -8,8 +9,6 @@ const W = DEVICE_WIDTH; // 194 on Band 7
 const TOP = 30; // clear of the rounded top edge
 const BG = 0x1c1c1e;
 const BG_PRESSED = 0x3a3a3c;
-const ACCENT = 0xff6f61;
-const ACCENT_PRESSED = 0xc8504a;
 const STATUS_S = 4;
 const MIN_GAP_MS = 350; // ignore double taps/swipes
 
@@ -40,6 +39,7 @@ Page({
   state: {
     destroyed: false, tick: null, app: null, info: null, last: 0, infoUntil: 0,
     mode: "buttons", widgets: [], tapTimer: null, creator: "",
+    statusMemo: null, statusShown: null,
   },
 
   build() {
@@ -97,24 +97,20 @@ Page({
     st.widgets.forEach((w) => hmUI.deleteWidget(w));
     st.widgets = [];
     if (st.mode === "buttons") {
-      const button = (y, h, text, action, accent) =>
+      // Images from tools/make_buttons.py: w/h must match the files.
+      const button = (x, y, w, h, icon, action, params) =>
         this.add(hmUI.widget.BUTTON, {
-          x: 10, y, w: W - 20, h, radius: 14, text, text_size: 20, color: 0xffffff,
-          normal_color: accent ? ACCENT : BG, press_color: accent ? ACCENT_PRESSED : BG_PRESSED,
-          click_func: () => this.send(action),
-        });
-      button(TOP + 60, 50, "Anterior", "prev");
-      button(TOP + 118, 70, "Pausar", "pause", true);
-      button(TOP + 196, 50, "Próximo", "next");
-      const small = (x, w, text, action, params) =>
-        this.add(hmUI.widget.BUTTON, {
-          x, y: TOP + 254, w, h: 44, radius: 12, text, text_size: 20, color: 0xffffff,
-          normal_color: BG, press_color: BG_PRESSED,
+          x, y, w, h, text: "",
+          normal_src: "btn/" + icon + ".png", press_src: "btn/" + icon + "_p.png",
           click_func: () => this.send(action, params),
         });
-      small(10, 50, "-", "vol", { dir: "down" });
-      small(66, 62, "Curtir", "like");
-      small(134, 50, "+", "vol", { dir: "up" });
+      // Arrows point the way the feed moves: up = previous, down = next.
+      button(10, TOP + 60, W - 20, 50, "prev", "prev");
+      button(10, TOP + 118, W - 20, 70, "pause", "pause");
+      button(10, TOP + 196, W - 20, 50, "next", "next");
+      button(10, TOP + 254, 50, 44, "vol_down", "vol", { dir: "down" });
+      button(66, TOP + 254, 62, 44, "like", "like");
+      button(134, TOP + 254, 50, 44, "vol_up", "vol", { dir: "up" });
     } else {
       // The whole area is a touch pad: one tap pauses, two taps like.
       this.add(hmUI.widget.BUTTON, {
@@ -194,8 +190,12 @@ Page({
 
   status() {
     const st = this.state;
-    pageRequest(this, messageBuilder, "STATUS")
+    if (!st.statusMemo) st.statusMemo = openMemo();
+    poll(this, messageBuilder, "STATUS", {}, st.statusMemo)
       .then((res) => {
+        // Unchanged, and the info line has nothing newer on it: nothing to draw.
+        if (res === st.statusShown && Date.now() >= st.infoUntil + STATUS_S * 1000) return;
+        st.statusShown = res;
         if (!res.screenOn) {
           st.app.setProperty(hmUI.prop.TEXT, "Rolê");
           this.showInfo("Tela do celular desligada");
@@ -205,6 +205,7 @@ Page({
         this.showInfo(res.app ? (res.creator || HINT) : "Abra Shorts, Reels ou TikTok");
       })
       .catch((e) => {
+        st.statusShown = null;
         st.app.setProperty(hmUI.prop.TEXT, "Rolê");
         this.showInfo(String(e).replace("Error: ", "").slice(0, 60));
       });

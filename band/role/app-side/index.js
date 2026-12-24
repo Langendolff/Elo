@@ -1,4 +1,5 @@
 import { MessageBuilder } from "../shared/message";
+import { reply } from "./sig";
 
 // The Elo app on the phone performs the swipes and taps on the video app.
 const BRIDGE = "http://127.0.0.1:8765";
@@ -24,7 +25,7 @@ AppSideService({
       }
       const dir = req.params && req.params.dir ? "?dir=" + encodeURIComponent(req.params.dir) : "";
       try {
-        ctx.response({ data: { result: await bridgeGet("/reels/" + action + dir) } });
+        ctx.response({ data: reply(await bridgeGet("/reels/" + action + dir), req.since) });
       } catch (e) {
         ctx.response({ data: { error: "Elo: " + String(e) } });
       }

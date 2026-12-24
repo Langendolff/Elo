@@ -2,6 +2,7 @@ import { DEVICE_WIDTH } from "../utils/config/device";
 import { showCrash } from "../utils/crash";
 import { go } from "../utils/nav";
 import { pageRequest } from "../utils/format";
+import { loadCache, saveCache } from "../utils/cache";
 import { dist, MODE_KEYS, MODES } from "../utils/geo";
 
 const { messageBuilder } = getApp()._options.globalData;
@@ -20,7 +21,7 @@ const LIST_Y = VIBE_Y + CHIP_H + 10;
 
 /** Rumo home: travel mode, vibration, resume navigation, saved places, search. */
 Page({
-  state: { destroyed: false, msg: null, rows: [], chips: [], starting: false, mode: "pedestrian", vibe: "simple" },
+  state: { destroyed: false, msg: null, rows: [], chips: [], starting: false, mode: "pedestrian", vibe: "simple", drawn: "" },
 
   build() {
     this.state.destroyed = false;
@@ -29,12 +30,19 @@ Page({
         x: 8, y: TOP, w: W - 16, h: 30, color: 0xffffff, text_size: 20,
         align_h: hmUI.align.CENTER_H, align_v: hmUI.align.CENTER_V, text: "Para onde?",
       });
+      // Mode, vibration and places from the last opening, right away.
+      const saved = loadCache("home");
+      if (saved && saved.prefs) {
+        this.state.mode = saved.prefs.mode || this.state.mode;
+        this.state.vibe = saved.prefs.vibe || this.state.vibe;
+      }
       this.drawChips();
       this.state.msg = hmUI.createWidget(hmUI.widget.TEXT, {
         x: 10, y: LIST_Y, w: W - 20, h: 60, color: 0x888888, text_size: 15,
         align_h: hmUI.align.CENTER_H, align_v: hmUI.align.TOP,
-        text_style: hmUI.text_style.WRAP, text: "Carregando...",
+        text_style: hmUI.text_style.WRAP, text: saved ? "" : "Carregando...",
       });
+      if (saved && saved.places) this.draw({}, saved.places);
       this.load();
     } catch (e) {
       showCrash("index", e);
@@ -51,12 +59,18 @@ Page({
       pageRequest(this, messageBuilder, "PLACES").catch(() => ({ places: [] })),
       pageRequest(this, messageBuilder, "PREFS").catch(() => null),
     ]).then(([status, places, prefs]) => {
+      if (this.state.destroyed) return;
       if (prefs) {
-        this.state.mode = prefs.mode || this.state.mode;
-        this.state.vibe = prefs.vibe || this.state.vibe;
-        this.drawChips();
+        const mode = prefs.mode || this.state.mode;
+        const vibe = prefs.vibe || this.state.vibe;
+        if (mode !== this.state.mode || vibe !== this.state.vibe) {
+          this.state.mode = mode;
+          this.state.vibe = vibe;
+          this.drawChips();
+        }
       }
       this.draw(status, places.places || []);
+      if (!status.error) saveCache("home", { prefs: { mode: this.state.mode, vibe: this.state.vibe }, places: places.places || [] });
     });
   },
 
@@ -100,6 +114,11 @@ Page({
         // no toast
       }
     }
+    const saved = loadCache("home");
+    if (saved) {
+      saved.prefs = { mode: st.mode, vibe: st.vibe };
+      saveCache("home", saved);
+    }
     const params = {};
     params[key] = value;
     pageRequest(this, messageBuilder, "PREFS", params).catch(() => {});
@@ -132,6 +151,12 @@ Page({
 
   draw(status, places) {
     const st = this.state;
+    // Drawn again only when something changed (the saved list is drawn first).
+    const drawn = JSON.stringify([status, places]);
+    if (drawn === st.drawn) return;
+    st.drawn = drawn;
+    st.rows.forEach((w) => hmUI.deleteWidget(w));
+    st.rows = [];
     st.msg.setProperty(hmUI.prop.TEXT, "");
     let y = LIST_Y;
     if (status.error) {

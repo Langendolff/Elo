@@ -2,6 +2,7 @@ import { DEVICE_WIDTH } from "../utils/config/device";
 import { showCrash } from "../utils/crash";
 import { followLaunch, go } from "../utils/nav";
 import { ago, kindOf, pageRequest, until } from "../utils/format";
+import { openMemo, poll } from "../utils/cache";
 
 const logger = DeviceRuntimeCore.HmLogger.getLogger("claude_band");
 const { messageBuilder } = getApp()._options.globalData;
@@ -45,6 +46,7 @@ Page({
     ask: null,
     tick: null,
     pendingTick: null,
+    memo: null, // usage, events, pending
   },
 
   build() {
@@ -99,6 +101,15 @@ Page({
       align_h: hmUI.align.CENTER_H, text: "Carregando...",
     });
 
+    // Last usage and events seen, right away; the phone's answers replace them.
+    const memo = (this.state.memo = {
+      usage: openMemo("usage"),
+      events: openMemo("events"),
+      pending: openMemo(),
+    });
+    const fresh = (last) => Object.assign({}, last, { now: Date.now() });
+    if (memo.usage.last) this.drawUsage(fresh(memo.usage.last));
+    if (memo.events.last) this.showEvents(fresh(memo.events.last));
     this.refresh();
     this.state.tick = timer.createTimer(REFRESH_S * 1000, REFRESH_S * 1000, () => this.refresh());
     this.state.pendingTick = timer.createTimer(PENDING_S * 1000, PENDING_S * 1000, () => {
@@ -107,24 +118,27 @@ Page({
   },
 
   refresh() {
-    pageRequest(this, messageBuilder, "USAGE")
+    const memo = this.state.memo;
+    poll(this, messageBuilder, "USAGE", {}, memo.usage)
       .then((res) => this.drawUsage(res))
       .catch(() => this.state.w.updated.setProperty(hmUI.prop.TEXT, "Ponte indisponível"));
-    pageRequest(this, messageBuilder, "EVENTS", { limit: 15, text: 90 })
-      .then((res) => {
-        this.state.events = res.events || [];
-        this.state.now = res.now;
-        this.drawList();
-      })
+    poll(this, messageBuilder, "EVENTS", { limit: 15, text: 90 }, memo.events)
+      .then((res) => this.showEvents(res))
       .catch((e) => {
         logger.log("events failed: " + e);
-        this.state.w.empty.setProperty(hmUI.prop.TEXT, "Ponte indisponível");
+        if (!this.state.events) this.state.w.empty.setProperty(hmUI.prop.TEXT, "Ponte indisponível");
       });
     if (!this.state.remote) this.checkPending();
   },
 
+  showEvents(res) {
+    this.state.events = res.events || [];
+    this.state.now = res.now || Date.now();
+    this.drawList();
+  },
+
   checkPending() {
-    pageRequest(this, messageBuilder, "PENDING")
+    poll(this, messageBuilder, "PENDING", {}, this.state.memo.pending)
       .then((res) => this.applyPending(res))
       .catch(() => {});
   },
@@ -137,6 +151,8 @@ Page({
 
   applyPending(res) {
     const st = this.state;
+    if (res === st.lastPending) return; // the phone said nothing changed
+    st.lastPending = res;
     st.remote = !!res.remote;
     st.w.remoteText.setProperty(hmUI.prop.MORE, {
       text: "Responder pela pulseira: " + (st.remote ? "SIM" : "NÃO"),

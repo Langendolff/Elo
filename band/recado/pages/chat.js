@@ -2,7 +2,8 @@ import { DEVICE_WIDTH } from "../utils/config/device";
 import { showCrash } from "../utils/crash";
 import { go } from "../utils/nav";
 import { measureHeight } from "../utils/text";
-import { hhmm, pageRequest, parseParam } from "../utils/format";
+import { hhmm, parseParam } from "../utils/format";
+import { openMemo, poll } from "../utils/cache";
 
 const { messageBuilder } = getApp()._options.globalData;
 
@@ -18,7 +19,7 @@ const REFRESH_S = 10;
 
 /** One conversation: latest messages (oldest first) and the reply buttons. Param: { key, title } */
 Page({
-  state: { destroyed: false, key: "", title: "", widgets: [], sig: "", tick: null },
+  state: { destroyed: false, key: "", title: "", widgets: [], sig: "", tick: null, memo: null },
 
   onInit(param) {
     const p = parseParam(param);
@@ -29,6 +30,9 @@ Page({
   build() {
     this.state.destroyed = false;
     try {
+      // The last conversation opened is kept: reopening it shows it at once.
+      this.state.memo = openMemo("chat", this.state.key);
+      if (this.state.memo.last) this.draw(this.state.memo.last);
       this.load();
       this.state.tick = timer.createTimer(REFRESH_S * 1000, REFRESH_S * 1000, () => this.load());
     } catch (e) {
@@ -42,9 +46,12 @@ Page({
   },
 
   load() {
-    pageRequest(this, messageBuilder, "CHAT", { key: this.state.key, limit: 12 })
+    poll(this, messageBuilder, "CHAT", { key: this.state.key, limit: 12 }, this.state.memo)
       .then((res) => this.draw(res))
-      .catch((e) => this.draw({ error: String(e).replace("Error: ", "") }));
+      .catch((e) => {
+        // Keep the messages on screen when only a refresh failed.
+        if (!this.state.memo.last) this.draw({ error: String(e).replace("Error: ", "") });
+      });
   },
 
   add(type, o) {

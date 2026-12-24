@@ -1,6 +1,7 @@
 import { DEVICE_WIDTH } from "../utils/config/device";
 import { showCrash } from "../utils/crash";
 import { pageRequest } from "../utils/format";
+import { openMemo, poll } from "../utils/cache";
 
 const { messageBuilder } = getApp()._options.globalData;
 
@@ -8,8 +9,6 @@ const W = DEVICE_WIDTH; // 194 on Band 7
 const TOP = 30;
 const BG = 0x1c1c1e;
 const BG_PRESSED = 0x3a3a3c;
-const ACCENT = 0xa064f0;
-const ACCENT_PRESSED = 0x7a46c0;
 const GREEN = 0x3ddc84;
 const AMBER = 0xffb020;
 const RED = 0xff5a5f;
@@ -55,6 +54,15 @@ function saveKeep(k) {
   }
 }
 
+/** BUTTON drawn by two PNGs from tools/make_buttons.py (w/h must match the files). */
+function iconBtn(x, y, w, h, icon, onClick) {
+  return hmUI.createWidget(hmUI.widget.BUTTON, {
+    x, y, w, h, text: "",
+    normal_src: "btn/" + icon + ".png", press_src: "btn/" + icon + "_p.png",
+    click_func: onClick,
+  });
+}
+
 function clock(s) {
   const neg = s < 0;
   s = Math.abs(s);
@@ -70,8 +78,9 @@ function clock(s) {
  */
 Page({
   state: {
-    destroyed: false, tick: null, info: null, time: null, slide: null, play: null,
+    destroyed: false, tick: null, info: null, time: null, slide: null, play: null, pause: null, running: null,
     keep: null, infoUntil: 0, last: 0, left: null, statusAt: 0, brightAt: 0,
+    statusMemo: null, statusShown: null,
   },
 
   build() {
@@ -95,37 +104,26 @@ Page({
       });
 
       // Timer row: shorter, start/pause, reset, longer.
-      let x = 8;
-      const small = (w, text, fn) => {
-        const b = hmUI.createWidget(hmUI.widget.BUTTON, {
-          x, y: TOP + 98, w, h: 36, radius: 10, text, text_size: text.length > 1 ? 14 : 20, color: 0xffffff,
-          normal_color: BG, press_color: BG_PRESSED, click_func: fn,
-        });
-        x += w + 4;
-        return b;
-      };
-      small(30, "-", () => this.adjust(-1));
-      st.play = small(58, "Iniciar", () => this.toggleTimer());
-      small(48, "Zerar", () => this.resetTimer());
-      small(30, "+", () => this.adjust(1));
+      const ROW = TOP + 98;
+      iconBtn(8, ROW, 30, 36, "minus", () => this.adjust(-1));
+      // Play and pause are two buttons, one shown at a time.
+      st.play = iconBtn(42, ROW, 58, 36, "play", () => this.toggleTimer());
+      st.pause = iconBtn(42, ROW, 58, 36, "pause", () => this.toggleTimer());
+      st.pause.setProperty(hmUI.prop.VISIBLE, false);
+      iconBtn(104, ROW, 48, 36, "reset", () => this.resetTimer());
+      iconBtn(156, ROW, 30, 36, "plus", () => this.adjust(1));
 
-      hmUI.createWidget(hmUI.widget.BUTTON, {
-        x: 8, y: TOP + 142, w: W - 16, h: 94, radius: 16, text: "Próximo", text_size: 24, color: 0xffffff,
-        normal_color: ACCENT, press_color: ACCENT_PRESSED, click_func: () => this.send("next"),
-      });
-      const half = (W - 16 - 6) / 2;
-      const pair = (y, h, size, a, b) => {
+      iconBtn(8, TOP + 142, W - 16, 94, "next", () => this.send("next"));
+      const half = (W - 16 - 6) / 2; // 86: the prev image is this wide
+      const textBtn = (x, y, h, size, text, key) =>
         hmUI.createWidget(hmUI.widget.BUTTON, {
-          x: 8, y, w: half, h, radius: 12, text: a[0], text_size: size, color: 0xffffff,
-          normal_color: BG, press_color: BG_PRESSED, click_func: () => this.send(a[1]),
+          x, y, w: half, h, radius: 12, text, text_size: size, color: 0xffffff,
+          normal_color: BG, press_color: BG_PRESSED, click_func: () => this.send(key),
         });
-        hmUI.createWidget(hmUI.widget.BUTTON, {
-          x: 8 + half + 6, y, w: half, h, radius: 12, text: b[0], text_size: size, color: 0xffffff,
-          normal_color: BG, press_color: BG_PRESSED, click_func: () => this.send(b[1]),
-        });
-      };
-      pair(TOP + 242, 48, 17, ["Anterior", "prev"], ["Tela preta", "black"]);
-      pair(TOP + 296, 32, 14, ["Iniciar", "start"], ["Sair", "stop"]);
+      iconBtn(8, TOP + 242, half, 48, "prev", () => this.send("prev"));
+      textBtn(8 + half + 6, TOP + 242, 48, 17, "Tela preta", "black");
+      textBtn(8, TOP + 296, 32, 14, "Iniciar", "start");
+      textBtn(8 + half + 6, TOP + 296, 32, 14, "Sair", "stop");
 
       if (typeof hmApp.registerGestureEvent === "function") {
         hmApp.registerGestureEvent((event) => {
@@ -178,7 +176,12 @@ Page({
     const started = k.since || k.acc > 0;
     const color = !started ? 0x999999 : left < 0 ? RED : left <= 60 ? AMBER : 0xffffff;
     st.time.setProperty(hmUI.prop.MORE, { text: clock(left), color });
-    st.play.setProperty(hmUI.prop.MORE, { text: k.since ? "Pausar" : started ? "Seguir" : "Iniciar" });
+    const running = !!k.since;
+    if (running !== st.running) {
+      st.running = running;
+      st.play.setProperty(hmUI.prop.VISIBLE, !running);
+      st.pause.setProperty(hmUI.prop.VISIBLE, running);
+    }
     st.slide.setProperty(hmUI.prop.TEXT, "Slide " + k.slide);
     // Vibrate when crossing 5 min, 1 min and zero, only while running.
     if (k.since && st.left !== null) {
@@ -228,6 +231,7 @@ Page({
   // ------------------------------------------------------------ keys
 
   say(text, color) {
+    this.state.statusShown = null; // the status line is written again after this
     this.state.info.setProperty(hmUI.prop.MORE, { text, color: color || 0xffffff });
     this.state.infoUntil = Date.now() + 1500;
   },
@@ -267,13 +271,17 @@ Page({
   status() {
     const st = this.state;
     st.statusAt = Date.now();
-    pageRequest(this, messageBuilder, "STATUS")
+    if (!st.statusMemo) st.statusMemo = openMemo();
+    poll(this, messageBuilder, "STATUS", {}, st.statusMemo)
       .then((res) => {
         if (Date.now() < st.infoUntil) return;
+        if (res === st.statusShown) return; // unchanged, and nothing written over it
+        st.statusShown = res;
         const color = res.state === "on" ? GREEN : res.state === "wait" ? 0x999999 : AMBER;
         st.info.setProperty(hmUI.prop.MORE, { text: (res.state === "on" ? "● " : "") + res.name, color });
       })
       .catch(() => {
+        st.statusShown = null;
         if (Date.now() >= st.infoUntil) st.info.setProperty(hmUI.prop.MORE, { text: "Elo indisponível", color: AMBER });
       });
   },

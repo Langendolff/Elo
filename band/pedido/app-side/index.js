@@ -1,4 +1,5 @@
 import { MessageBuilder } from "../shared/message";
+import { reply } from "./sig";
 
 // The Elo app on the phone follows delivery, ride and shopping notifications.
 const BRIDGE = "http://127.0.0.1:8765";
@@ -28,7 +29,7 @@ AppSideService({
         return;
       }
       try {
-        ctx.response({ data: { result: await bridgeGet(route(req.params || {})) } });
+        ctx.response({ data: reply(await bridgeGet(route(req.params || {})), req.since) });
       } catch (e) {
         ctx.response({ data: { error: "Elo: " + String(e) } });
       }

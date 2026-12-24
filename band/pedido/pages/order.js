@@ -1,6 +1,7 @@
 import { DEVICE_WIDTH } from "../utils/config/device";
 import { showCrash } from "../utils/crash";
 import { ago, hhmm, pageRequest, parseParam } from "../utils/format";
+import { openMemo, poll } from "../utils/cache";
 import { drawBadge, drawProgress } from "../utils/apps";
 import { measureHeight } from "../utils/text";
 
@@ -14,7 +15,7 @@ const REFRESH_S = 10;
 
 /** One order: current status in large type, progress, and the steps seen so far. */
 Page({
-  state: { destroyed: false, key: "", widgets: [], tick: null, sig: null, msg: null },
+  state: { destroyed: false, key: "", widgets: [], tick: null, sig: null, msg: null, head: null, headText: "", memo: null },
 
   build(param) {
     this.state.destroyed = false;
@@ -25,6 +26,9 @@ Page({
         align_h: hmUI.align.CENTER_H, align_v: hmUI.align.TOP,
         text_style: hmUI.text_style.WRAP, text: "Carregando...",
       });
+      // The last order opened is kept: reopening it shows it at once.
+      this.state.memo = openMemo("order", this.state.key);
+      if (this.state.memo.last) this.draw(Object.assign({}, this.state.memo.last, { now: Date.now() }));
       this.refresh();
       this.state.tick = timer.createTimer(REFRESH_S * 1000, REFRESH_S * 1000, () => this.refresh());
     } catch (e) {
@@ -38,9 +42,11 @@ Page({
   },
 
   refresh() {
-    pageRequest(this, messageBuilder, "ORDER", { key: this.state.key })
+    poll(this, messageBuilder, "ORDER", { key: this.state.key }, this.state.memo)
       .then((o) => this.draw(o))
-      .catch((e) => this.state.msg.setProperty(hmUI.prop.TEXT, String(e.message || e).slice(0, 80)));
+      .catch((e) => {
+        if (!this.state.widgets.length) this.state.msg.setProperty(hmUI.prop.TEXT, String(e.message || e).slice(0, 80));
+      });
   },
 
   hide() {
@@ -51,8 +57,16 @@ Page({
 
   draw(o) {
     const st = this.state;
-    const sig = Math.floor(o.now / 60000) + "#" + o.ts + "/" + o.active + "/" + o.progress;
-    if (sig === st.sig) return;
+    // The "5 min" in the header changes every minute: only that text is set then.
+    const headText = o.label + " · " + (o.active ? ago(o.now - o.ts) : "encerrado");
+    const sig = o.ts + "/" + o.active + "/" + o.progress + "/" + (o.steps || []).length;
+    if (sig === st.sig) {
+      if (headText !== st.headText && st.head) {
+        st.headText = headText;
+        st.head.setProperty(hmUI.prop.TEXT, headText);
+      }
+      return;
+    }
     st.sig = sig;
     st.msg.setProperty(hmUI.prop.TEXT, "");
     // Deferred: never delete widgets inside the same tick as a tap on them.
@@ -66,11 +80,11 @@ Page({
     };
 
     drawBadge(add, o.app, PAD, TOP + 4, 22);
-    add(hmUI.widget.TEXT, {
+    st.headText = headText;
+    st.head = add(hmUI.widget.TEXT, {
       x: PAD + 28, y: TOP, w: W - 2 * PAD - 28, h: 30, color: 0xcccccc, text_size: 16,
       align_h: hmUI.align.LEFT, align_v: hmUI.align.CENTER_V,
-      text_style: hmUI.text_style.ELLIPSIS,
-      text: o.label + " · " + (o.active ? ago(o.now - o.ts) : "encerrado"),
+      text_style: hmUI.text_style.ELLIPSIS, text: headText,
     });
     let y = TOP + 40;
 

@@ -46,8 +46,14 @@ export function saveCover(name, base64) {
 
 /** Marks a cover as recently used and evicts the oldest beyond MAX_COVERS. */
 export function touch(name) {
-  const list = readIndex().filter((n) => n !== name);
+  const g = getApp()._options.globalData;
+  if (!g.coverIndex) g.coverIndex = readIndex();
+  const index = g.coverIndex;
+  // Already the most recent: nothing to change, so no flash write.
+  if (index.length && index[index.length - 1] === name) return;
+  const list = index.filter((n) => n !== name);
   list.push(name);
+  g.coverIndex = list;
   while (list.length > MAX_COVERS) {
     const old = list.shift();
     delete known()[old];

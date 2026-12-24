@@ -1,4 +1,5 @@
 import { MessageBuilder } from "../shared/message";
+import { reply } from "./sig";
 
 // The Android bridge app (BandBridge) listens here, on the phone itself.
 const BRIDGE = "http://127.0.0.1:8765";
@@ -37,7 +38,7 @@ AppSideService({
       }
       try {
         const result = await bridgeGet(route(req.params || {}));
-        ctx.response({ data: { result } });
+        ctx.response({ data: reply(result, req.since) });
       } catch (e) {
         // Most likely the bridge app is not running, or loopback HTTP is blocked.
         ctx.response({ data: { error: "bridge: " + String(e) } });
