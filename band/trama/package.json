@@ -1,0 +1,9 @@
+{
+  "name": "trama-band",
+  "version": "1.0.0",
+  "description": "Watchface Trama para a Band 7",
+  "private": true,
+  "devDependencies": {
+    "@zeppos/device-types": "^1.0.0"
+  }
+}

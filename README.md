@@ -33,6 +33,7 @@ A pulseira não tem internet, GPS nem acesso aos outros apps do celular. Por iss
 | <img src="band/rumo/assets/band7/icon.png" width="40"> | **Rumo** | `band/rumo/` | Navegação a pé, de bike ou de carro, curva a curva, com o OsmAnd |
 | <img src="band/pedido/assets/band7/icon.png" width="40"> | **Pedido** | `band/pedido/` | Entregas, corridas e encomendas em andamento |
 | <img src="band/palco/assets/band7/icon.png" width="40"> | **Palco** | `band/palco/` | Passador de slides para qualquer PC, com cronômetro |
+| <img src="band/trama/preview.png" width="40"> | **Trama** | `band/trama/` | Watchface pérola e prata, com um toque de cor |
 
 ### Avisos: central de notificações
 
