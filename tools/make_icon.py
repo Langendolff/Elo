@@ -283,6 +283,65 @@ def render_bag(size, ss=4):
     return finish(acc, size, ss)
 
 
+def render_stage(size, ss=4):
+    """'Palco': purple disc with a white presentation screen on a stand, three bars rising on it."""
+    n = size * ss
+    top, bottom = (160, 100, 240), (100, 50, 190)
+    white = (255, 255, 255)
+    acc = [[0, 0, 0, 0] for _ in range(size * size)]
+
+    def rrect(u, v, x0, y0, x1, y1, r):
+        cx = min(max(u, x0 + r), x1 - r)
+        cy = min(max(v, y0 + r), y1 - r)
+        return (u - cx) ** 2 + (v - cy) ** 2 <= r * r
+
+    bars = [(0.36, 0.50), (0.46, 0.44), (0.56, 0.37)]  # (left x, top y); bottom at 0.55
+    for py in range(n):
+        v = (py + 0.5) / n
+        for px in range(n):
+            u = (px + 0.5) / n
+            if (u - 0.5) ** 2 + (v - 0.5) ** 2 > 0.25:
+                continue
+            bg = [top[i] + (bottom[i] - top[i]) * v for i in range(3)]
+            col = bg
+            screen = rrect(u, v, 0.25, 0.27, 0.75, 0.62, 0.04)
+            stand = seg_dist(u, v, 0.5, 0.62, 0.5, 0.74) <= 0.025
+            legs = seg_dist(u, v, 0.5, 0.70, 0.40, 0.77) <= 0.025 or seg_dist(u, v, 0.5, 0.70, 0.60, 0.77) <= 0.025
+            if screen or stand or legs:
+                col = list(white)
+            if screen and any(bx <= u <= bx + 0.07 and by <= v <= 0.55 for bx, by in bars):
+                col = bg
+            a = acc[(py // ss) * size + px // ss]
+            a[0] += col[0]; a[1] += col[1]; a[2] += col[2]; a[3] += 1
+    return finish(acc, size, ss)
+
+
+def render_bell(size, ss=4):
+    """'Avisos': rose disc with a white bell (knob, dome, flared body, rim, clapper)."""
+    n = size * ss
+    top, bottom = (255, 100, 135), (210, 45, 95)
+    white = (255, 255, 255)
+    acc = [[0, 0, 0, 0] for _ in range(size * size)]
+    for py in range(n):
+        v = (py + 0.5) / n
+        for px in range(n):
+            u = (px + 0.5) / n
+            if (u - 0.5) ** 2 + (v - 0.5) ** 2 > 0.25:
+                continue
+            col = [top[i] + (bottom[i] - top[i]) * v for i in range(3)]
+            dx = abs(u - 0.5)
+            knob = dx ** 2 + (v - 0.255) ** 2 <= 0.035 ** 2
+            dome = v <= 0.42 and dx ** 2 + (v - 0.42) ** 2 <= 0.145 ** 2
+            body = 0.42 <= v <= 0.63 and dx <= 0.145 + (v - 0.42) * 0.45
+            rim = 0.62 <= v <= 0.67 and dx <= 0.25
+            clapper = dx ** 2 + (v - 0.715) ** 2 <= 0.05 ** 2 and v > 0.67
+            if knob or dome or body or rim or clapper:
+                col = list(white)
+            a = acc[(py // ss) * size + px // ss]
+            a[0] += col[0]; a[1] += col[1]; a[2] += col[2]; a[3] += 1
+    return finish(acc, size, ss)
+
+
 def finish(acc, size, ss):
     k = ss * ss
     rows = b""
@@ -298,7 +357,8 @@ def finish(acc, size, ss):
 STYLES = {"bars": lambda s: render_bars(s), "prompt": lambda s: render_prompt(s),
           "bot": lambda s: render_bot(s), "hub": lambda s: render_hub(s),
           "bubble": lambda s: render_bubble(s), "reels": lambda s: render_reels(s),
-          "arrow": lambda s: render_arrow(s), "bag": lambda s: render_bag(s)}
+          "arrow": lambda s: render_arrow(s), "bag": lambda s: render_bag(s),
+          "stage": lambda s: render_stage(s), "bell": lambda s: render_bell(s)}
 
 
 def write_png(path, size, style="bars"):
@@ -310,7 +370,7 @@ def write_png(path, size, style="bars"):
             + chunk(b"IEND", b""))
     open(path, "wb").write(data)
 
-# usage: make_icon.py out.png:96[:style] ...   (styles: bars = Pulso, hub = Elo bridge, bubble = Recado, reels = Rolê, arrow = Rumo, bag = Pedido, bot / prompt = unused alternatives)
+# usage: make_icon.py out.png:96[:style] ...   (styles: bars = Pulso, hub = Elo bridge, bubble = Recado, reels = Rolê, arrow = Rumo, bag = Pedido, stage = Palco, bell = Avisos, bot / prompt = unused alternatives)
 for arg in sys.argv[1:]:
     parts = arg.split(":")
     path, size = parts[0], int(parts[1])

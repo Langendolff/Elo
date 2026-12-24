@@ -6,7 +6,7 @@
 
 Este repositório tem apps próprios para a **Amazfit Band 7** (Zepp OS 1.0) e o **Elo**, um app Android que liga a pulseira ao celular.
 
-A pulseira não tem internet, GPS nem acesso aos outros apps do celular. Por isso, cada app da pulseira só mostra a tela e manda pedidos, e quem faz o trabalho é o Elo no celular: controlar o player, ler as mensagens do WhatsApp, Telegram, Instagram e Discord, falar com o OsmAnd, acompanhar entregas e corridas, receber os avisos do Claude Code.
+A pulseira não tem internet, GPS nem acesso aos outros apps do celular. Por isso, cada app da pulseira só mostra a tela e manda pedidos, e quem faz o trabalho é o Elo no celular: controlar o player, ler as mensagens do WhatsApp, Telegram, Instagram e Discord, falar com o OsmAnd, acompanhar entregas e corridas, virar teclado do PC nas apresentações, receber os avisos do Claude Code.
 
 ```
  Band 7 (app da pulseira)
@@ -25,12 +25,20 @@ A pulseira não tem internet, GPS nem acesso aos outros apps do celular. Por iss
 
 | | App | Pasta | Para que serve |
 |---|---|---|---|
-| <img src="band/assets/band7/icon.png" width="40"> | **Pulso** | `band/` | Controle de música |
-| <img src="claude-band/assets/band7/icon.png" width="40"> | **Claude** | `claude-band/` | Avisos e uso do plano do Claude Code; responder pedidos pela pulseira |
-| <img src="recado-band/assets/band7/icon.png" width="40"> | **Recado** | `recado-band/` | Ler e responder conversas do WhatsApp, Telegram, Instagram e Discord |
-| <img src="role-band/assets/band7/icon.png" width="40"> | **Rolê** | `role-band/` | Controle remoto de vídeos curtos (Shorts, Reels, TikTok) |
-| <img src="rumo-band/assets/band7/icon.png" width="40"> | **Rumo** | `rumo-band/` | Navegação a pé, curva a curva, com o OsmAnd |
-| <img src="pedido-band/assets/band7/icon.png" width="40"> | **Pedido** | `pedido-band/` | Entregas, corridas e encomendas em andamento |
+| <img src="band/avisos/assets/band7/icon.png" width="40"> | **Avisos** | `band/avisos/` | Central de notificações: cada aviso abre o app certo |
+| <img src="band/pulso/assets/band7/icon.png" width="40"> | **Pulso** | `band/pulso/` | Controle de música |
+| <img src="band/claude/assets/band7/icon.png" width="40"> | **Claude** | `band/claude/` | Avisos e uso do plano do Claude Code; responder pedidos pela pulseira |
+| <img src="band/recado/assets/band7/icon.png" width="40"> | **Recado** | `band/recado/` | Ler e responder conversas do WhatsApp, Telegram, Instagram e Discord |
+| <img src="band/role/assets/band7/icon.png" width="40"> | **Rolê** | `band/role/` | Controle remoto de vídeos curtos (Shorts, Reels, TikTok) |
+| <img src="band/rumo/assets/band7/icon.png" width="40"> | **Rumo** | `band/rumo/` | Navegação a pé, de bike ou de carro, curva a curva, com o OsmAnd |
+| <img src="band/pedido/assets/band7/icon.png" width="40"> | **Pedido** | `band/pedido/` | Entregas, corridas e encomendas em andamento |
+| <img src="band/palco/assets/band7/icon.png" width="40"> | **Palco** | `band/palco/` | Passador de slides para qualquer PC, com cronômetro |
+
+### Avisos: central de notificações
+
+- A lista de notificações da pulseira só deixa apagar. O Avisos junta as mensagens novas do Recado, as mudanças do Pedido e os avisos do Claude, e **tocar num aviso abre o app certo**, já na conversa, no pedido ou no aviso. Ao voltar, aparece a lista daquele app.
+- **Avisar pelo Elo:** no Elo dá para escolher apps (WhatsApp, iFood, Uber...) para os quais o próprio Elo manda um aviso curto a cada mensagem ou pedido novo. Aí, no Zepp, esses apps podem ser desligados e só o Elo fica ligado: a pulseira continua vibrando, uma vez por aviso e sempre no mesmo formato.
+- O Avisos não substitui a lista do sistema: no Zepp OS 1.0, um app da pulseira só roda quando está aberto, então quem faz a pulseira vibrar continua sendo a notificação do Zepp.
 
 ### Pulso: música
 
@@ -59,11 +67,13 @@ A pulseira não tem internet, GPS nem acesso aos outros apps do celular. Por iss
 - Tem dois modos: **botões** ou **gestos**. No modo gestos, deslizar troca de vídeo, um toque pausa e dois toques curtem.
 - O Elo faz os gestos na tela com um serviço de **acessibilidade**, que só age no YouTube, Instagram, TikTok e Kwai.
 
-### Rumo: navegação a pé
+### Rumo: navegação a pé, de bike ou de carro
 
 - Quem calcula a rota é o **OsmAnd**, com os **mapas offline**. O Elo conversa com ele pela interface oficial (AIDL).
 - Na pulseira: lugares salvos (adicionados no Elo) ou busca pelo teclado T9, e depois a tela de navegação com **seta da próxima curva**, distância, nome da rua e quanto falta (distância e tempo).
-- **Vibra** uns 40 m antes de cada curva e ao chegar.
+- Três modos, escolhidos na pulseira ou no Elo: **a pé**, **bike** e **carro**. O OsmAnd usa o perfil correspondente, e o aviso de curva vem mais cedo quanto mais rápido for o modo (40 m, 90 m e 250 m).
+- **Vibração simples:** uma vibração antes de cada curva e outra ao chegar.
+- **Vibrar a direção:** o número de vibrações diz a manobra, sem precisar olhar: 1 esquerda, 2 direita, 3 retorno, 4 rotatória, e uma vibração longa ao chegar. Vem um aviso antes da curva e outro na hora de virar (12 m, 25 m e 60 m).
 
 ### Pedido: entregas e corridas
 
@@ -71,6 +81,14 @@ A pulseira não tem internet, GPS nem acesso aos outros apps do celular. Por iss
 - Na pulseira: a lista do que está em andamento ("Saiu para entrega", "Motorista a 3 min"), com barra de progresso quando o app informa. Tocar num pedido mostra o status completo e as etapas com horário.
 - Os apps reescrevem a mesma notificação a cada etapa, e o Zepp não repassa isso. Então o Elo manda um **aviso curto a cada mudança** e a pulseira vibra (dá para desligar no Elo).
 - Promoções e cupons desses apps ficam de fora. Pedidos encerrados somem depois de 6 horas.
+
+### Palco: passador de slides
+
+- O celular aparece para o PC como um **teclado Bluetooth LE** (HID over GATT). Funciona em qualquer PC ou Mac e em qualquer programa de apresentação, **sem instalar nada no PC**: é só parear uma vez, como um teclado.
+- Na pulseira: **Próximo** e **Anterior** (setas, ou deslizar para cima e para baixo), **Tela preta** (B), **Iniciar** (F5) e **Sair** (Esc), mais a contagem de slides.
+- **Cronômetro** na própria pulseira, com o tempo ajustável. Vibra quando faltam 5 min, 1 min e quando o tempo acaba. Ele continua contando se você sair do app.
+- O celular só fica visível como teclado enquanto o Palco está aberto na pulseira ou no Elo (e por 5 min depois), e não fica visível com um PC conectado.
+- É BLE e não o perfil de teclado Bluetooth clássico, porque muitos celulares (o Moto g84, por exemplo) vêm com esse perfil desligado.
 
 ## Elo (app Android)
 
@@ -83,6 +101,7 @@ Fica em `android/`. É escrito em Kotlin, **sem dependências**, com minSdk 31.
   - **Música e arquivos:** Biblioteca do celular e letras.
   - **Sobrepor a outros apps:** abrir uma música no player a partir da pulseira.
   - **Acessibilidade:** os gestos do Rolê.
+  - **Bluetooth (dispositivos por perto):** o teclado do Palco.
   - **Bateria sem restrição:** para o Android não fechar o Elo.
 - `android/osmand-api/` é uma cópia da interface AIDL do OsmAnd. A origem está em `android/osmand-api/README.md`.
 
@@ -91,6 +110,7 @@ Fica em `android/`. É escrito em Kotlin, **sem dependências**, com minSdk 31.
 - `tools/pulso-claude.py`: hooks e statusLine do Claude Code que enviam avisos e uso do plano ao Elo e esperam a resposta da pulseira. A configuração fica em `~/.config/pulso/config.json` (token e endereços do celular), fora do repositório.
 - `tools/make_icon.py`: gera os ícones dos apps.
 - `tools/make_turns.py`: gera as setas de curva do Rumo.
+- `tools/qr-page.js`: compila todos os apps da pulseira e gera `band/qr.html`, uma página com o QR code de instalação de cada um.
 
 ## Como compilar e instalar
 
@@ -107,12 +127,18 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 **Apps da pulseira:** o `zeus` (zeus-cli) precisa estar logado, e o modo de desenvolvedor precisa estar ativo no app Zepp (Perfil → Band 7 → Modo de desenvolvedor).
 
 ```sh
-cd rumo-band            # ou band/, claude-band/, recado-band/, role-band/, pedido-band/
+cd band/rumo            # ou qualquer outra pasta em band/
 npm install             # na primeira vez
 mise exec -- zeus preview
 ```
 
-Depois, leia o QR code no app Zepp. Cada app tem um App ID registrado no console.zepp.com, guardado no `app.json`.
+Depois, leia o QR code no app Zepp. Para gerar os QR codes de todos os apps de uma vez, numa página só (valem por 7 dias):
+
+```sh
+mise exec -- node tools/qr-page.js          # ou só alguns: node tools/qr-page.js rumo palco
+```
+
+Cada app tem um App ID registrado no console.zepp.com, guardado no `app.json`.
 
 ## Detalhes da Band 7 aprendidos no caminho
 

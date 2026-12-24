@@ -61,6 +61,8 @@ class ClaudeFeed(private val context: Context) {
         save()
         // A pending ask already raised its own notification; don't buzz twice.
         if (!(e.optString("kind") == "permission" && pendingAsk() != null)) notify(e)
+        Inbox.put(context, "claude:" + e.getLong("id"), "claude", e.optString("kind"), titleOf(e),
+            e.optString("text").ifBlank { e.optString("title") }, "pages/detail", JSONObject().put("id", e.getLong("id")))
         return e
     }
 
@@ -94,6 +96,9 @@ class ClaudeFeed(private val context: Context) {
         asks[a.getLong("id")] = a
         while (asks.size > 20) asks.remove(asks.keys.first())
         notifyAsk(a)
+        // The band's first page opens a pending ask by itself.
+        Inbox.put(context, "claude:ask:" + a.getLong("id"), "claude", "ask",
+            askLabel(a).let { l -> a.optString("project").let { if (it.isNotBlank()) "$l · $it" else l } }, askText(a))
         return JSONObject().put("wait", true).put("id", a.getLong("id"))
     }
 
@@ -110,6 +115,7 @@ class ClaudeFeed(private val context: Context) {
         val a = asks[id] ?: return
         if (a.optString("state") == "pending") a.put("state", "cancelled")
         cancelAskNotification(id)
+        Inbox.remove("claude:ask:$id")
     }
 
     // ------------------------------------------------------------ to the band
@@ -130,6 +136,7 @@ class ClaudeFeed(private val context: Context) {
         if (a.optString("state") != "pending") return false
         a.put("state", "answered").put("answer", value.take(4000))
         cancelAskNotification(id)
+        Inbox.remove("claude:ask:$id")
         return true
     }
 
@@ -143,7 +150,10 @@ class ClaudeFeed(private val context: Context) {
     private fun expireAsks() {
         val limit = System.currentTimeMillis() - ASK_TTL_MS
         for (a in asks.values) {
-            if (a.optString("state") == "pending" && a.optLong("ts") < limit) a.put("state", "expired")
+            if (a.optString("state") == "pending" && a.optLong("ts") < limit) {
+                a.put("state", "expired")
+                Inbox.remove("claude:ask:" + a.optLong("id"))
+            }
         }
     }
 
@@ -159,6 +169,7 @@ class ClaudeFeed(private val context: Context) {
 
     @Synchronized
     fun event(id: Long): JSONObject? = events.firstOrNull { it.optLong("id") == id }
+        ?.also { Inbox.markRead("claude:$id") }
 
     /** For the settings screen: (events kept, five-hour %, weekly %). */
     @Synchronized
@@ -181,9 +192,8 @@ class ClaudeFeed(private val context: Context) {
 
     // ------------------------------------------------------------ internals
 
-    private fun notify(e: JSONObject) {
-        val kind = e.optString("kind")
-        val label = when (kind) {
+    private fun titleOf(e: JSONObject): String {
+        val label = when (e.optString("kind")) {
             "stop" -> "Claude terminou"
             "permission" -> "Claude pede permissão"
             "idle" -> "Claude está esperando você"
@@ -191,7 +201,19 @@ class ClaudeFeed(private val context: Context) {
             else -> e.optString("title").ifBlank { "Claude Code" }
         }
         val project = e.optString("project")
-        val title = if (project.isNotBlank()) "$label · $project" else label
+        return if (project.isNotBlank()) "$label · $project" else label
+    }
+
+    private fun askLabel(a: JSONObject) =
+        if (a.optString("type") == "question") "Claude pergunta" else "Claude pede permissão"
+
+    private fun askText(a: JSONObject) = if (a.optString("type") == "question") {
+        val qs = a.optJSONArray("questions") ?: JSONArray()
+        if (qs.length() > 0) qs.getJSONObject(0).optString("question") else ""
+    } else listOf(a.optString("tool"), a.optString("summary")).filter { it.isNotBlank() }.joinToString(": ")
+
+    private fun notify(e: JSONObject) {
+        val title = titleOf(e)
         val text = e.optString("text").ifBlank { e.optString("title") }
         val n = Notification.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_notify_chat)
@@ -205,12 +227,9 @@ class ClaudeFeed(private val context: Context) {
     }
 
     private fun notifyAsk(a: JSONObject) {
-        val label = if (a.optString("type") == "question") "Claude pergunta" else "Claude pede permissão"
+        val label = askLabel(a)
         val project = a.optString("project")
-        val text = if (a.optString("type") == "question") {
-            val qs = a.optJSONArray("questions") ?: JSONArray()
-            if (qs.length() > 0) qs.getJSONObject(0).optString("question") else ""
-        } else listOf(a.optString("tool"), a.optString("summary")).filter { it.isNotBlank() }.joinToString(": ")
+        val text = askText(a)
         val n = Notification.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_notify_chat)
             .setContentTitle(if (project.isNotBlank()) "$label · $project" else label)

@@ -21,8 +21,8 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 /**
- * Rumo: walking navigation on the band, computed by OsmAnd on the phone
- * (offline maps). Talks to OsmAnd through its official AIDL API: search,
+ * Rumo: walking, cycling or driving navigation on the band, computed by
+ * OsmAnd on the phone (offline maps). Talks to OsmAnd through its official AIDL API: search,
  * start/stop navigation and next-turn updates.
  */
 class OsmAndLink(private val context: Context) {
@@ -38,6 +38,29 @@ class OsmAndLink(private val context: Context) {
     private var destName: String?
         get() = prefs.getString("rumo_dest", null)
         set(v) { prefs.edit().putString("rumo_dest", v).apply() }
+
+    /** Profile for new routes: pedestrian, bicycle or car. */
+    var mode: String
+        get() = prefs.getString("rumo_mode", null)?.takeIf { it in MODES } ?: MODES[0]
+        set(v) { if (v in MODES) prefs.edit().putString("rumo_mode", v).apply() }
+
+    /** Profile of the route under way (the band's warning distances follow it). */
+    private var routeMode: String
+        get() = prefs.getString("rumo_route_mode", null)?.takeIf { it in MODES } ?: mode
+        set(v) { prefs.edit().putString("rumo_route_mode", v).apply() }
+
+    /** Vibration: "simple" (one buzz per turn) or "direction" (count says which way). */
+    var vibe: String
+        get() = prefs.getString("rumo_vibe", null)?.takeIf { it in VIBES } ?: VIBES[0]
+        set(v) { if (v in VIBES) prefs.edit().putString("rumo_vibe", v).apply() }
+
+    fun prefsJson(): JSONObject = JSONObject().put("mode", mode).put("vibe", vibe)
+
+    fun setPrefs(mode: String?, vibe: String?): JSONObject {
+        mode?.let { this.mode = it }
+        vibe?.let { this.vibe = it }
+        return prefsJson()
+    }
 
 
     private val callback = object : IOsmAndAidlCallback.Stub() {
@@ -151,7 +174,9 @@ class OsmAndLink(private val context: Context) {
         val dest = info?.destinationLocation
         val navigating = dest != null
         o.put("navigating", navigating)
+        o.put("vibe", vibe)
         if (!navigating) { destName = null; return o }
+        o.put("mode", routeMode)
         if (System.currentTimeMillis() - turnAt > 8_000 && System.currentTimeMillis() - subscribedAt > 15_000) {
             Log.i(TAG, "no turn updates; subscribing again")
             subscribe()
@@ -203,18 +228,20 @@ class OsmAndLink(private val context: Context) {
         return JSONObject().put("results", JSONArray(items))
     }
 
-    fun go(lat: Double, lon: Double, name: String): JSONObject {
+    fun go(lat: Double, lon: Double, name: String, profile: String? = null): JSONObject {
+        val m = profile?.takeIf { it in MODES } ?: mode
         val a = await() ?: return err()
         val located = try { a.appInfo?.lastKnownLocation != null } catch (e: Exception) { false }
         if (!located) return JSONObject().put("error",
             "O OsmAnd não sabe onde você está. Libere a localização dele e abra o mapa uma vez.")
         val ok = try {
-            a.navigate(NavigateParams(null, 0.0, 0.0, name, lat, lon, "pedestrian", true, true))
+            a.navigate(NavigateParams(null, 0.0, 0.0, name, lat, lon, m, true, true))
         } catch (e: Exception) {
             Log.w(TAG, "navigate failed: $e"); false
         }
         if (!ok) return JSONObject().put("error", "O OsmAnd não iniciou a rota")
         destName = name
+        routeMode = m
         turn = null
         if (navCallbackId < 0) subscribe()
         return JSONObject().put("ok", true)
@@ -274,6 +301,9 @@ class OsmAndLink(private val context: Context) {
             "C" to 1, "TL" to 2, "TSLL" to 3, "TSHL" to 4, "TR" to 5, "TSLR" to 6, "TSHR" to 7,
             "KL" to 8, "KR" to 9, "TU" to 10, "TRU" to 11, "OFFR" to 12, "RNDB" to 13, "RNLB" to 14,
         )
+        /** OsmAnd's app mode keys. */
+        val MODES = listOf("pedestrian", "bicycle", "car")
+        val VIBES = listOf("simple", "direction")
         private val PACKAGES = listOf("net.osmand.plus", "net.osmand", "net.osmand.dev")
     }
 }

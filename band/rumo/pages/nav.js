@@ -1,7 +1,7 @@
 import { DEVICE_WIDTH } from "../utils/config/device";
 import { showCrash } from "../utils/crash";
 import { pageRequest } from "../utils/format";
-import { dist, mins, turnInfo } from "../utils/geo";
+import { dist, mins, modeOf, turnBuzzes, turnInfo } from "../utils/geo";
 
 const { messageBuilder } = getApp()._options.globalData;
 
@@ -9,8 +9,8 @@ const W = DEVICE_WIDTH;
 const TOP = 30;
 const IMG = 110;
 const POLL_MS = 1500;
-const WARN_M = 40; // vibrate this close to a turn
-const ARRIVED_M = 15;
+const PULSE_MS = 550; // between the buzzes of a count (direction vibration)
+const LONG_MS = 140; // quick buzzes run together: the "long" one for arriving
 
 function vibrate(scene) {
   try {
@@ -32,11 +32,19 @@ function keepScreenOn() {
   }
 }
 
+/** `n` buzzes `gap` ms apart. */
+function pulses(n, gap) {
+  for (let i = 0; i < n; i++) {
+    if (i === 0) vibrate(25);
+    else timer.createTimer(i * gap, 0, () => vibrate(25));
+  }
+}
+
 /** Turn-by-turn guidance from OsmAnd: arrow, distance, street, what's left. */
 Page({
   state: {
     destroyed: false, tick: null, w: {}, turnKey: "", warned: false, arrived: false,
-    wasNavigating: false, stopArmed: 0, lastBright: 0,
+    nowWarned: false, wasNavigating: false, stopArmed: 0, lastBright: 0,
   },
 
   build() {
@@ -129,10 +137,15 @@ Page({
     }
     st.wasNavigating = true;
     this.text("dest", s.dest || "");
-    this.text("left", [dist(s.leftDistance), mins(s.leftTime)].filter((x) => x).join(" · "));
+    this.text("left", [modeOf(s.mode).label, dist(s.leftDistance), mins(s.leftTime)].filter((x) => x).join(" · "));
+    const mode = modeOf(s.mode);
+    const byDirection = s.vibe === "direction";
 
-    if (s.leftDistance != null && s.leftDistance <= ARRIVED_M) {
-      if (!st.arrived) vibrate(25);
+    if (s.leftDistance != null && s.leftDistance <= mode.arrived) {
+      if (!st.arrived) {
+        if (byDirection) pulses(6, LONG_MS);
+        else vibrate(25);
+      }
       st.arrived = true;
       st.w.img.setProperty(hmUI.prop.SRC, "turn/arrive.png");
       this.text("exit", "");
@@ -155,15 +168,25 @@ Page({
     this.text("words", info.words);
     this.text("street", t.street || "");
 
-    // One buzz when a turn gets close; again for the next one.
+    // Simple: one buzz when a turn gets close. Direction: the turn's count
+    // when it gets close and again when it's time to turn.
     const key = t.type + "|" + t.street;
     if (key !== st.turnKey) {
       st.turnKey = key;
-      st.warned = t.distance <= WARN_M; // don't buzz for a turn we're already at
+      // don't buzz for a turn we're already at
+      st.warned = t.distance <= mode.now;
+      st.nowWarned = t.distance <= mode.now;
     }
-    if (!st.warned && t.distance <= WARN_M && t.type !== 1) {
+    const n = turnBuzzes(t.type);
+    if (!st.warned && t.distance <= mode.warn && t.type !== 1 && t.type !== 12) {
       st.warned = true;
-      vibrate(25);
+      if (!byDirection) vibrate(25);
+      else if (n) pulses(n, PULSE_MS);
+    }
+    if (byDirection && n && !st.nowWarned && t.distance <= mode.now) {
+      st.warned = true;
+      st.nowWarned = true;
+      pulses(n, PULSE_MS);
     }
   },
 

@@ -37,6 +37,7 @@ class BridgeService : Service() {
         claude = ClaudeFeed(this).also { feed = it }
         Messages.init(this)
         Orders.init(this)
+        Inbox.init(this)
         osm = OsmAndLink(this).also { rumo = it }
         server = HttpServer("127.0.0.1", PORT, ::route).also { it.start() }
         // Reachable from the local network (the PC), token-protected, Claude endpoints only.
@@ -53,6 +54,7 @@ class BridgeService : Service() {
         server?.stop()
         lanServer?.stop()
         player.disconnect()
+        Palco.stop(this)
         feed = null
         link = null
         rumo = null
@@ -91,6 +93,9 @@ class BridgeService : Service() {
         if (path.startsWith("/msg/")) return routeMessages(path.removePrefix("/msg"), q)
         if (path.startsWith("/wa/")) return routeMessages(path.removePrefix("/wa"), q)
         if (path.startsWith("/orders/")) return routeOrders(path, q)
+        if (path.startsWith("/inbox/")) return routeInbox(path, q)
+        if (path == "/palco/status") return HttpResponse.json(Palco.status(this).toString())
+        if (path == "/palco/press") return HttpResponse.json(Palco.press(this, q["key"] ?: "").toString())
         if (path.startsWith("/nav/")) return HttpResponse.json(routeNav(path, q).toString())
         if (path.startsWith("/reels/")) {
             return HttpResponse.json(VideoRemoteService.handle(path.removePrefix("/reels/"), q).toString())
@@ -192,6 +197,18 @@ class BridgeService : Service() {
         }
     }
 
+    private fun routeInbox(path: String, q: Map<String, String>): HttpResponse {
+        val id = q["id"] ?: ""
+        return when (path) {
+            "/inbox/list" -> HttpResponse.json(Inbox.listJson().toString())
+            "/inbox/open" -> Inbox.openJson(id)
+                ?.let { HttpResponse.json(it.toString()) } ?: HttpResponse.error(404, "aviso não encontrado")
+            "/inbox/hide" -> { Inbox.remove(id); HttpResponse.json("""{"ok":true}""") }
+            "/inbox/clear" -> { Inbox.clear(); HttpResponse.json("""{"ok":true}""") }
+            else -> HttpResponse.error(404, "unknown path $path")
+        }
+    }
+
     private fun routeNav(path: String, q: Map<String, String>): org.json.JSONObject {
         val lat = q["lat"]?.toDoubleOrNull()
         val lon = q["lon"]?.toDoubleOrNull()
@@ -201,7 +218,8 @@ class BridgeService : Service() {
             "/nav/search" -> q["q"]?.trim()?.takeIf { it.isNotEmpty() }?.let(osm::search)
                 ?: org.json.JSONObject().put("error", "busca vazia")
             "/nav/go" -> if (lat == null || lon == null) org.json.JSONObject().put("error", "destino inválido")
-                else osm.go(lat, lon, q["name"] ?: "Destino")
+                else osm.go(lat, lon, q["name"] ?: "Destino", q["mode"])
+            "/nav/prefs" -> osm.setPrefs(q["mode"], q["vibe"])
             "/nav/stop" -> osm.stop()
             else -> org.json.JSONObject().put("error", "unknown path $path")
         }

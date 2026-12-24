@@ -17,7 +17,8 @@ const ROUTES = {
   LYRICS: () => "/lyrics",
   ART: (p) => "/art.tga?size=" + (p.size || 80),
   CONTROL: (p) =>
-    "/control/" + p.action + (p.id ? "?id=" + encodeURIComponent(p.id) : ""),
+    "/control/" + p.action +
+    (p.id ? "?id=" + encodeURIComponent(p.id) : p.ms != null ? "?ms=" + Math.floor(p.ms) : ""),
   BROWSE: (p) =>
     "/browse?id=" + encodeURIComponent(p.id || "") +
     "&offset=" + (p.offset || 0) + "&limit=" + (p.limit || 20),

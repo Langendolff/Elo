@@ -216,6 +216,7 @@ class PlayerLink(private val context: Context) {
             .put("state", stateName(st?.state))
             .put("position", st?.let { currentPosition(it) } ?: 0)
             .put("duration", md?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0)
+            .put("canSeek", st != null && st.actions and PlaybackState.ACTION_SEEK_TO != 0L)
             .put("title", md?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: JSONObject.NULL)
             .put("artist", md?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: JSONObject.NULL)
             .put("album", md?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: JSONObject.NULL)

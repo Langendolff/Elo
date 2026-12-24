@@ -5,12 +5,12 @@
     "appName": "Rumo",
     "appType": "app",
     "version": {
-      "code": 1,
-      "name": "1.0.1"
+      "code": 2,
+      "name": "1.1.0"
     },
     "icon": "icon.png",
     "vender": "smartband",
-    "description": "Navegação a pé na pulseira, com a rota do OsmAnd no celular"
+    "description": "Navegação a pé, de bike ou de carro na pulseira, com a rota do OsmAnd no celular"
   },
   "permissions": [],
   "runtime": {

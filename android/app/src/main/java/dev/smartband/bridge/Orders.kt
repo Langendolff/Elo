@@ -165,8 +165,13 @@ object Orders {
                 while (o.steps.size > MAX_STEPS) o.steps.removeAt(0)
             }
             // A plain new notification already reaches the band through Zepp; updates
-            // of a notification and ongoing ones do not.
-            if (!quiet && alert && (ongoing || known)) notify(o, app)
+            // of a notification and ongoing ones do not. A relayed app is off in Zepp,
+            // so Elo announces its new orders too.
+            val relayNew = !known && Inbox.isRelayed(app.id)
+            if (!quiet && ((alert && (ongoing || known)) || relayNew)) notify(o, app)
+            if (!quiet) Inbox.put(context, "pedido:$key", "pedido", app.id,
+                "${app.label}: ${title.ifEmpty { text }}", if (title.isEmpty()) "" else text,
+                "pages/order", JSONObject().put("key", key))
         }
         prune()
         save()
@@ -253,6 +258,7 @@ object Orders {
     @Synchronized
     fun orderJson(key: String): JSONObject? {
         val o = orders[key]?.takeIf { isOn(it.app) } ?: return null
+        Inbox.markRead("pedido:$key")
         return JSONObject()
             .put("now", System.currentTimeMillis())
             .put("key", o.key).put("app", o.app).put("label", label(o.app))
@@ -268,6 +274,7 @@ object Orders {
         val o = orders.remove(key) ?: return JSONObject().put("ok", false).put("error", "pedido não encontrado")
         if (o.active) hidden += key
         cancelNotice(key)
+        Inbox.remove("pedido:$key")
         save()
         return JSONObject().put("ok", true)
     }

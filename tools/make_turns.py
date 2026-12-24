@@ -1,6 +1,6 @@
 """Turn arrows for the Rumo band app: white on transparent PNGs.
 
-usage: python3 -I tools/make_turns.py rumo-band/assets/band7/turn 110
+usage: python3 -I tools/make_turns.py band/rumo/assets/band7/turn 110
 Files: straight, slight_left/right, left/right, sharp_left/right,
 keep_left/right, uturn_left/right, roundabout, arrive.
 """

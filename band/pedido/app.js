@@ -3,10 +3,13 @@ import { MessageBuilder } from "./shared/message";
 
 App({
   globalData: {
-    messageBuilder: null
+    messageBuilder: null,
+    launch: null,
   },
   onCreate(options) {
     console.log("app on create invoke");
+    // Launch param from hmApp.startApp (see followLaunch in utils/nav.js).
+    this.globalData.launch = options || null;
     let appId;
     if (!hmApp.packageInfo) {
       // appId = XXX // Modify appId

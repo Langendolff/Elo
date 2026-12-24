@@ -1,6 +1,6 @@
 import { DEVICE_WIDTH } from "../utils/config/device";
 import { showCrash } from "../utils/crash";
-import { go } from "../utils/nav";
+import { followLaunch, go } from "../utils/nav";
 import { ago, pageRequest } from "../utils/format";
 import { drawBadge, drawProgress } from "../utils/apps";
 
@@ -33,6 +33,7 @@ Page({
         text_style: hmUI.text_style.WRAP, text: "Carregando...",
       });
       this.refresh();
+      followLaunch();
       this.state.tick = timer.createTimer(REFRESH_S * 1000, REFRESH_S * 1000, () => this.refresh());
     } catch (e) {
       showCrash("index", e);

@@ -1,6 +1,6 @@
 import { DEVICE_WIDTH } from "../utils/config/device";
 import { showCrash } from "../utils/crash";
-import { go } from "../utils/nav";
+import { followLaunch, go } from "../utils/nav";
 import { ago, kindOf, pageRequest, until } from "../utils/format";
 
 const logger = DeviceRuntimeCore.HmLogger.getLogger("claude_band");
@@ -51,6 +51,7 @@ Page({
     this.state.destroyed = false;
     try {
       this.buildPage();
+      followLaunch();
     } catch (e) {
       showCrash("index", e);
     }

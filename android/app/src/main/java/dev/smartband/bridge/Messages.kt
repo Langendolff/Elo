@@ -99,8 +99,9 @@ object Messages {
 
     // ------------------------------------------------------------ from the listener
 
+    /** [quiet]: replayed from the shade when the listener connects; no relayed notice. */
     @Synchronized
-    fun onPosted(context: Context, sbn: StatusBarNotification) {
+    fun onPosted(context: Context, sbn: StatusBarNotification, quiet: Boolean = false) {
         val app = appOf(sbn.packageName) ?: return
         init(context)
         if (!isOn(app.id)) return
@@ -131,10 +132,10 @@ object Messages {
         title(ex, messages, self, group)?.let { chat.title = it }
         if (chat.title.isEmpty()) chat.title = "Conversa"
 
-        val added = if (messages != null) mergeMessages(chat, messages, self) else 0
+        var added = if (messages != null) mergeMessages(chat, messages, self) else 0
         if (messages == null && chat.messages.isEmpty()) {
             val text = ex.getCharSequence(Notification.EXTRA_TEXT)?.toString()
-            if (!text.isNullOrBlank()) addMessage(chat, sbn.postTime, null, text, false)
+            if (!text.isNullOrBlank() && addMessage(chat, sbn.postTime, null, text, false)) added = 1
         }
         chat.unread += added
         chat.updated = System.currentTimeMillis()
@@ -145,6 +146,18 @@ object Messages {
         }?.let { chat.markRead = it }
         while (chats.size > MAX_CHATS) chats.remove(chats.keys.first())
         save()
+        if (added > 0) toInbox(context, chat, app, added, quiet)
+    }
+
+    /** One "Avisos" item per chat, opening it in Recado; Elo's own notice if the app is relayed. */
+    private fun toInbox(context: Context, chat: Chat, app: App, added: Int, quiet: Boolean) {
+        val last = chat.messages.lastOrNull { !it.optBoolean("me") } ?: return
+        val sender = last.optString("sender")
+        val text = (if (chat.group && sender.isNotEmpty()) "$sender: " else "") + last.optString("text")
+        val id = "recado:" + chat.key
+        Inbox.put(context, id, "recado", app.id, chat.title, text,
+            "pages/chat", JSONObject().put("key", chat.key).put("title", chat.title), added)
+        if (!quiet && Inbox.isRelayed(app.id)) Inbox.relay(id, "${app.label} · ${chat.title}", text)
     }
 
     /** The phone owner's name as the app puts it on their own messages. */
@@ -236,6 +249,7 @@ object Messages {
         val c = chats[key]?.takeIf { isOn(it.app) } ?: return null
         c.unread = 0
         save()
+        Inbox.markRead("recado:" + key)
         val msgs = JSONArray()
         for (m in c.messages.takeLast(limit)) msgs.put(m)
         return JSONObject()
@@ -261,6 +275,7 @@ object Messages {
                     addMessage(it, System.currentTimeMillis(), null, text, true)
                     it.unread = 0
                 }
+                Inbox.markRead("recado:" + key)
                 save()
             }
             JSONObject().put("ok", true)

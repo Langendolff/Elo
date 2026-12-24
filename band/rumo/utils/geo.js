@@ -41,3 +41,29 @@ export function turnInfo(t) {
   if ((t.type === 13 || t.type === 14) && t.exit) words = "Rotatória: " + t.exit + "ª saída";
   return { img: "turn/" + e[0] + ".png", words };
 }
+
+// Travel modes (OsmAnd profile keys). warn: first buzz before a turn; now:
+// the second buzz, time to turn (direction vibration only); arrived: done.
+export const MODES = {
+  pedestrian: { label: "A pé", warn: 40, now: 12, arrived: 15 },
+  bicycle: { label: "Bike", warn: 90, now: 25, arrived: 20 },
+  car: { label: "Carro", warn: 250, now: 60, arrived: 40 },
+};
+export const MODE_KEYS = ["pedestrian", "bicycle", "car"];
+
+export function modeOf(key) {
+  return MODES[key] || MODES.pedestrian;
+}
+
+/**
+ * Buzzes for a turn when vibrating the direction: 1 left, 2 right, 3 U-turn,
+ * 4 roundabout, 0 for straight on / off route. Same table as the Elo app's
+ * legend (MainActivity VIBE_LEGEND).
+ */
+export function turnBuzzes(type) {
+  if (type === 2 || type === 3 || type === 4 || type === 8) return 1;
+  if (type === 5 || type === 6 || type === 7 || type === 9) return 2;
+  if (type === 10 || type === 11) return 3;
+  if (type === 13 || type === 14) return 4;
+  return 0;
+}

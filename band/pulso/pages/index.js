@@ -28,6 +28,8 @@ const VOL_Y = 304;
 const VOL_BAR_X = 62;
 const VOL_BAR_W = W - 2 * VOL_BAR_X;
 const HINT_Y = 344;
+const KNOB = 14; // scrub handle, shown while dragging the progress bar
+const COVER_RETRIES = 2; // failed downloads of one cover before giving up on it
 
 // How often to ask the phone for fresh status (seconds). Between polls the
 // position is extrapolated locally, so the bar moves without Bluetooth traffic.
@@ -65,6 +67,10 @@ Page({
     mediaKey: "",
     busy: false,
     coverKey: "",
+    coverFails: {}, // cover key -> failed downloads
+    canSeek: true,
+    scrubbing: false,
+    scrubPos: 0,
     volume: 0,
     maxVolume: 0,
     volumeHoldUntil: 0, // ignore polled volume briefly after a local change
@@ -89,6 +95,7 @@ Page({
       x: COVER_X, y: COVER_Y, w: COVER, h: COVER, radius: 10, color: 0x1c1c1e,
     });
     w.coverBg.addEventListener(hmUI.event.CLICK_UP, openLyrics);
+    this.buildCoverPlaceholder();
     w.cover = null;
 
     w.info = hmUI.createWidget(hmUI.widget.TEXT, {
@@ -111,9 +118,9 @@ Page({
       align_h: hmUI.align.CENTER_H, align_v: hmUI.align.CENTER_V,
     }, [16, 14, 12]);
 
-    // ---- progress (tap to seek)
+    // ---- progress: tap, or drag and release, to seek
     const seekArea = hmUI.createWidget(hmUI.widget.FILL_RECT, {
-      x: 0, y: BAR_Y - 10, w: W, h: BAR_H + 20, color: 0x000000,
+      x: 0, y: BAR_Y - 12, w: W, h: BAR_H + 36, color: 0x000000,
     });
     w.barBg = hmUI.createWidget(hmUI.widget.FILL_RECT, {
       x: BAR_X, y: BAR_Y, w: BAR_W, h: BAR_H, radius: 3, color: 0x3a3a3c,
@@ -121,9 +128,11 @@ Page({
     w.barFg = hmUI.createWidget(hmUI.widget.FILL_RECT, {
       x: BAR_X, y: BAR_Y, w: 0, h: BAR_H, radius: 3, color: ACCENT,
     });
-    [seekArea, w.barBg, w.barFg].forEach((r) =>
-      r.addEventListener(hmUI.event.CLICK_UP, (info) => this.seekTo(info))
-    );
+    w.knob = hmUI.createWidget(hmUI.widget.FILL_RECT, {
+      x: BAR_X - KNOB / 2, y: BAR_Y + BAR_H / 2 - KNOB / 2, w: KNOB, h: KNOB,
+      radius: KNOB / 2, color: 0xffffff,
+    });
+    w.knob.setProperty(hmUI.prop.VISIBLE, false);
     const timeText = (x, align) =>
       hmUI.createWidget(hmUI.widget.TEXT, {
         x, y: BAR_Y + 8, w: 70, h: 18,
@@ -133,6 +142,13 @@ Page({
       });
     w.elapsed = timeText(BAR_X, hmUI.align.LEFT);
     w.total = timeText(W - BAR_X - 70, hmUI.align.RIGHT);
+    [seekArea, w.barBg, w.barFg, w.knob, w.elapsed, w.total].forEach((r) => {
+      r.addEventListener(hmUI.event.CLICK_DOWN, (info) => this.scrubStart(info));
+      if (hmUI.event.MOVE !== undefined) {
+        r.addEventListener(hmUI.event.MOVE, (info) => this.scrubMove(info));
+      }
+      r.addEventListener(hmUI.event.CLICK_UP, (info) => this.scrubEnd(info));
+    });
 
     // ---- transport
     const round = (x, text, action) =>
@@ -227,6 +243,7 @@ Page({
         }
         this.state.position = s.position || 0;
         this.state.duration = s.duration || 0;
+        this.state.canSeek = s.canSeek !== false && this.state.duration > 0;
         this.state.stamp = now();
         this.setPlaying(s.state === "playing" || s.state === "buffering");
         const key = (s.title || "") + "|" + (s.artist || "");
@@ -268,6 +285,8 @@ Page({
   onTick() {
     const st = this.state;
     st.sinceUpdate += 1;
+    // A release that never arrived (finger slid off the screen): drop the drag.
+    if (st.scrubbing && now() - st.scrubSince > 8000) st.scrubbing = false;
     this.drawProgress();
     const trackOver = st.playing && st.duration > 0 && this.currentPosition() >= st.duration;
     const due = st.sinceUpdate >= (st.playing ? POLL_PLAYING : POLL_PAUSED);
@@ -307,11 +326,38 @@ Page({
     this.request("CONTROL", { action }).catch((e) => this.info("Erro: " + String(e).slice(0, 30)));
   },
 
-  seekTo(info) {
-    const st = this.state;
-    if (!st.duration || !info) return;
+  /** Position under a touch on the progress bar, in ms. */
+  posAt(info) {
     const frac = Math.min(1, Math.max(0, (info.x - BAR_X) / BAR_W));
-    const ms = Math.floor(frac * st.duration);
+    return Math.floor(frac * this.state.duration);
+  },
+
+  scrubStart(info) {
+    const st = this.state;
+    if (!info) return;
+    if (!st.duration) return;
+    if (!st.canSeek) {
+      this.info("Este player não deixa mudar o tempo");
+      return;
+    }
+    st.scrubbing = true;
+    st.scrubSince = now();
+    st.scrubPos = this.posAt(info);
+    this.drawProgress();
+  },
+
+  scrubMove(info) {
+    const st = this.state;
+    if (!st.scrubbing || !info) return;
+    st.scrubPos = this.posAt(info);
+    this.drawProgress();
+  },
+
+  scrubEnd(info) {
+    const st = this.state;
+    if (!st.scrubbing) return;
+    st.scrubbing = false;
+    const ms = info ? this.posAt(info) : st.scrubPos;
     st.position = ms;
     st.stamp = now();
     this.drawProgress();
@@ -324,11 +370,23 @@ Page({
 
   drawProgress() {
     const st = this.state;
-    const pos = this.currentPosition();
+    const pos = st.scrubbing ? st.scrubPos : this.currentPosition();
     const frac = st.duration > 0 ? pos / st.duration : 0;
+    const fill = Math.round(BAR_W * frac);
     st.w.barFg.setProperty(hmUI.prop.MORE, {
-      x: BAR_X, y: BAR_Y, w: Math.round(BAR_W * frac), h: BAR_H, radius: 3, color: ACCENT,
+      x: BAR_X, y: BAR_Y, w: fill, h: BAR_H, radius: 3, color: ACCENT,
     });
+    if (st.scrubbing !== st.knobShown) {
+      st.knobShown = st.scrubbing;
+      st.w.knob.setProperty(hmUI.prop.VISIBLE, st.scrubbing);
+    }
+    if (st.scrubbing) {
+      st.w.knob.setProperty(hmUI.prop.MORE, {
+        x: BAR_X + fill - KNOB / 2, y: BAR_Y + BAR_H / 2 - KNOB / 2, w: KNOB, h: KNOB,
+        radius: KNOB / 2, color: 0xffffff,
+      });
+    }
+    st.w.elapsed.setProperty(hmUI.prop.COLOR, st.scrubbing ? 0xffffff : 0x888888);
     st.w.elapsed.setProperty(hmUI.prop.TEXT, st.duration ? fmt(pos) : "");
     st.w.total.setProperty(hmUI.prop.TEXT, st.duration ? fmt(st.duration) : "");
   },
@@ -368,18 +426,50 @@ Page({
       this.showCover(imgPath(name));
       return;
     }
-    this.showCover(null);
+    this.showCover(null); // placeholder while it downloads
+    const fails = this.state.coverFails;
+    if ((fails[key] || 0) > COVER_RETRIES) return; // keep the placeholder
     this.request("ART", { size: COVER })
       .then((res) => {
         if (key !== this.state.coverKey) return; // track changed meanwhile
+        // A real cover is several KB; anything tiny is an error, not an image.
+        if (!res || typeof res.data !== "string" || res.data.length < 64) {
+          throw new Error("bad cover data");
+        }
         saveCover(name, res.data);
         this.showCover(imgPath(name));
       })
       .catch((e) => {
         logger.log("cover failed: " + e);
-        // Forget the key so the next status poll tries again.
-        if (key === this.state.coverKey) this.state.coverKey = "";
+        fails[key] = (fails[key] || 0) + 1;
+        // Forget the key so the next status poll tries again, a few times.
+        if (key === this.state.coverKey && fails[key] <= COVER_RETRIES) this.state.coverKey = "";
       });
+  },
+
+  /** Music note drawn under the cover: shows when there is no artwork, while
+   *  it downloads, or if the image fails to draw. */
+  buildCoverPlaceholder() {
+    const cx = COVER_X + COVER / 2;
+    const cy = COVER_Y + COVER / 2;
+    const color = 0x48484a;
+    const R = 10; // note head radius
+    const STEM = 4;
+    const left = cx - 22;
+    const right = cx + 14;
+    const headY = cy + 12;
+    const topY = cy - 26;
+    const parts = [
+      { x: left - R, y: headY - R, w: 2 * R, h: 2 * R, radius: R }, // heads
+      { x: right - R, y: headY - R, w: 2 * R, h: 2 * R, radius: R },
+      { x: left + R - STEM, y: topY, w: STEM, h: headY - topY }, // stems
+      { x: right + R - STEM, y: topY, w: STEM, h: headY - topY },
+      { x: left + R - STEM, y: topY, w: right - left + STEM, h: 9, radius: 2 }, // beam
+    ];
+    parts.forEach((p) => {
+      const r = hmUI.createWidget(hmUI.widget.FILL_RECT, Object.assign({ color }, p));
+      r.addEventListener(hmUI.event.CLICK_UP, openLyrics);
+    });
   },
 
   showCover(src) {

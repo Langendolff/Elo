@@ -13,10 +13,11 @@ class MediaNotificationListener : NotificationListenerService() {
 
     override fun onListenerConnected() {
         Messages.init(this)
+        Inbox.init(this)
         // Pick up conversations and orders that are already in the shade.
         try {
             val active = activeNotifications ?: emptyArray()
-            active.forEach { Messages.onPosted(this, it) }
+            active.forEach { Messages.onPosted(this, it, quiet = true) }
             Orders.onListenerConnected(this, active)
         } catch (_: Exception) {
         }

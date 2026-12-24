@@ -15,7 +15,10 @@ const ROUTES = {
   STATUS: () => "/nav/status",
   PLACES: () => "/nav/places",
   SEARCH: (p) => "/nav/search?q=" + enc(p.q),
-  GO: (p) => "/nav/go?lat=" + p.lat + "&lon=" + p.lon + "&name=" + enc(p.name || "Destino"),
+  GO: (p) => "/nav/go?lat=" + p.lat + "&lon=" + p.lon + "&name=" + enc(p.name || "Destino") +
+    (p.mode ? "&mode=" + enc(p.mode) : ""),
+  // No params: read. mode / vibe: change and read back.
+  PREFS: (p) => "/nav/prefs?" + (p.mode ? "mode=" + enc(p.mode) + "&" : "") + (p.vibe ? "vibe=" + enc(p.vibe) : ""),
   STOP: () => "/nav/stop",
 };
 

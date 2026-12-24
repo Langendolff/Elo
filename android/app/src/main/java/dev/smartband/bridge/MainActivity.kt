@@ -47,7 +47,7 @@ class MainActivity : Activity() {
     private val amber = Color.parseColor("#FFB020")
     private val red = Color.parseColor("#FF5A5F")
 
-    private enum class Screen { HOME, PULSO, CLAUDE, RECADO, ROLE, RUMO, PEDIDO }
+    private enum class Screen { HOME, AVISOS, PULSO, CLAUDE, RECADO, ROLE, RUMO, PEDIDO, PALCO }
 
     private var screen = Screen.HOME
     private lateinit var scroll: ScrollView
@@ -65,6 +65,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         Messages.init(this) // the on/off switches read its settings even with the Elo stopped
         Orders.init(this)
+        Inbox.init(this)
         window.decorView.setBackgroundColor(bg)
         scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -108,12 +109,14 @@ class MainActivity : Activity() {
         }
         when (s) {
             Screen.HOME -> buildHome(content)
+            Screen.AVISOS -> buildAvisos(content)
             Screen.PULSO -> buildPulso(content)
             Screen.CLAUDE -> buildClaude(content)
             Screen.RECADO -> buildRecado(content)
             Screen.ROLE -> buildRole(content)
             Screen.RUMO -> buildRumo(content)
             Screen.PEDIDO -> buildPedido(content)
+            Screen.PALCO -> buildPalco(content)
         }
         scroll.removeAllViews()
         scroll.addView(content)
@@ -161,6 +164,8 @@ class MainActivity : Activity() {
         })
 
         c.addView(sectionTitle("Apps na pulseira"))
+        c.addView(appCard(R.drawable.app_avisos, "Avisos", "Central de notificações que abre o app certo", Screen.AVISOS, ::avisosState))
+        c.addView(space(10))
         c.addView(appCard(R.drawable.app_pulso, "Pulso", "Controle de música", Screen.PULSO, ::pulsoState))
         c.addView(space(10))
         c.addView(appCard(R.drawable.app_claude, "Claude", "Avisos e uso do Claude Code", Screen.CLAUDE, ::claudeState))
@@ -169,9 +174,11 @@ class MainActivity : Activity() {
         c.addView(space(10))
         c.addView(appCard(R.drawable.app_role, "Rolê", "Controle de vídeos curtos", Screen.ROLE, ::roleState))
         c.addView(space(10))
-        c.addView(appCard(R.drawable.app_rumo, "Rumo", "Navegação a pé com o OsmAnd", Screen.RUMO, ::rumoState))
+        c.addView(appCard(R.drawable.app_rumo, "Rumo", "Navegação a pé, de bike ou de carro", Screen.RUMO, ::rumoState))
         c.addView(space(10))
         c.addView(appCard(R.drawable.app_pedido, "Pedido", "Entregas e corridas em andamento", Screen.PEDIDO, ::pedidoState))
+        c.addView(space(10))
+        c.addView(appCard(R.drawable.app_palco, "Palco", "Passador de slides para qualquer PC", Screen.PALCO, ::palcoState))
 
         c.addView(sectionTitle("Elo"))
         c.addView(cardOf(
@@ -441,8 +448,24 @@ class MainActivity : Activity() {
     }
 
     private fun buildRumo(c: LinearLayout) {
-        appHeader(c, R.drawable.app_rumo, "Rumo", "Navegação a pé com o OsmAnd", ::rumoState)
+        appHeader(c, R.drawable.app_rumo, "Rumo", "Navegação a pé, de bike ou de carro", ::rumoState)
         val osm = BridgeService.rumo
+
+        c.addView(sectionTitle("Rota"))
+        c.addView(cardOf(
+            label("Como você vai", 16f, ink),
+            space(6),
+            choiceRow(listOf("pedestrian" to "A pé", "bicycle" to "Bike", "car" to "Carro"),
+                { osm?.mode }) { osm?.mode = it },
+            space(14),
+            divider(),
+            space(10),
+            toggleRow("Vibrar a direção", { osm?.vibe == "direction" }) {
+                osm?.vibe = if (osm?.vibe == "direction") "simple" else "direction"
+            },
+            space(6),
+            label(VIBE_LEGEND, 14f, muted),
+        ))
 
         c.addView(sectionTitle("Lugares salvos"))
         val places = osm?.places() ?: org.json.JSONArray()
@@ -516,8 +539,9 @@ class MainActivity : Activity() {
         c.addView(sectionTitle("Como usar"))
         c.addView(cardOf(
             label("Na pulseira, abra o Rumo e escolha um lugar salvo ou toque em Buscar e digite no teclado. " +
-                "O OsmAnd calcula a rota a pé (funciona offline com o mapa da cidade baixado) e a pulseira " +
-                "mostra a próxima curva e vibra antes de cada uma.", 14f, muted),
+                "O OsmAnd calcula a rota a pé, de bike ou de carro (funciona offline com o mapa da cidade " +
+                "baixado) e a pulseira mostra a próxima curva e vibra antes de cada uma. O modo também " +
+                "pode ser trocado na própria pulseira.", 14f, muted),
         ))
     }
 
@@ -572,7 +596,144 @@ class MainActivity : Activity() {
         ))
     }
 
+    private fun buildAvisos(c: LinearLayout) {
+        appHeader(c, R.drawable.app_avisos, "Avisos", "Central de notificações que abre o app certo", ::avisosState)
+
+        c.addView(sectionTitle("Na pulseira"))
+        c.addView(cardOf(
+            label("O Avisos junta as mensagens novas do Recado, as mudanças do Pedido e os avisos do Claude. " +
+                "Tocar num aviso abre o app certo, direto na conversa, no pedido ou no aviso.", 14f, muted),
+        ))
+
+        c.addView(sectionTitle("Avisar pelo Elo"))
+        c.addView(cardOf(
+            label("Para os apps ligados aqui, o Elo manda o próprio aviso a cada mensagem ou pedido novo, " +
+                "e a pulseira vibra. Aí, no app Zepp (Perfil → Band 7 → Notificações), dá para desligar " +
+                "esses apps e deixar só o Elo ligado: a pulseira vibra uma vez por aviso, sempre no mesmo formato.",
+                14f, muted),
+        ))
+        c.addView(space(10))
+        val msgRows = Messages.APPS.flatMapIndexed { i, app ->
+            listOfNotNull(if (i > 0) divider() else null, relayRow(app.id, app.label))
+        }
+        c.addView(cardOf(*msgRows.toTypedArray()))
+        c.addView(space(10))
+        val orderRows = Orders.APPS.flatMapIndexed { i, app ->
+            listOfNotNull(if (i > 0) divider() else null, relayRow(app.id, "${app.label}  ·  ${app.kind}"))
+        }
+        c.addView(cardOf(*orderRows.toTypedArray()))
+        c.addView(label("Os avisos do Claude já vêm do Elo.", 13f, muted)
+            .apply { setPadding(dp(4), dp(8), dp(4), 0) })
+
+        c.addView(sectionTitle("Lista"))
+        c.addView(cardOf(
+            label("Avisos lidos somem depois de um dia, e os outros depois de três.", 14f, muted),
+            space(4),
+            flatButton("Limpar avisos") {
+                Inbox.clear()
+                toast("Avisos apagados da pulseira")
+                refresh()
+            },
+        ))
+    }
+
+    private fun relayRow(appId: String, text: String) =
+        toggleRow(text, { Inbox.isRelayed(appId) }) { Inbox.setRelayed(this, appId, !Inbox.isRelayed(appId)) }
+
+    private fun avisosState(): Pair<String, Int> {
+        val unread = Inbox.unread()
+        val relay = Inbox.relayCount()
+        val r = if (relay > 0) " · $relay apps pelo Elo" else ""
+        return when {
+            !listenerOk() -> "Falta liberar as notificações" to amber
+            unread == 0 -> "Nenhum aviso novo$r" to muted
+            else -> (if (unread == 1) "1 aviso novo" else "$unread avisos novos") + r to green
+        }
+    }
+
+    private fun buildPalco(c: LinearLayout) {
+        Palco.wake(this)
+        appHeader(c, R.drawable.app_palco, "Palco", "Passador de slides para qualquer PC", ::palcoState)
+
+        c.addView(sectionTitle("Permissão"))
+        c.addView(cardOf(
+            permissionRow("Bluetooth", "Para o celular funcionar como teclado do PC", {
+                Palco.permitted(this)
+            }) {
+                requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT,
+                    Manifest.permission.BLUETOOTH_ADVERTISE), 4)
+            },
+        ))
+
+        c.addView(sectionTitle("Parear um PC"))
+        c.addView(cardOf(
+            label("O celular aparece para o PC como um teclado Bluetooth. Funciona em qualquer PC ou Mac e " +
+                "com qualquer programa de apresentação, sem instalar nada.\n\n" +
+                "1. Com esta tela aberta (ou o Palco aberto na pulseira), o celular fica visível como teclado.\n" +
+                "2. No PC, abra as configurações de Bluetooth e adicione um dispositivo: escolha \"" +
+                (deviceName() ?: "o celular") + "\".\n" +
+                "3. Aceite o pareamento no celular. Pronto: o PC aparece abaixo como conectado.\n\n" +
+                "Depois disso, basta abrir o Palco na pulseira que o PC reconecta sozinho.",
+                14f, muted),
+        ))
+
+        c.addView(sectionTitle("PCs"))
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        c.addView(cardOf(list))
+        var shown = ""
+        updaters += {
+            Palco.wake(this)
+            val hosts = Palco.hosts()
+            val current = Palco.connectedName()
+            val sig = hosts.joinToString { it.first } + "|" + current + "|" + Palco.permitted(this)
+            if (sig != shown) {
+                shown = sig
+                list.removeAllViews()
+                if (!Palco.permitted(this)) list.addView(label("Libere o Bluetooth acima.", 14f, amber))
+                else if (hosts.isEmpty()) list.addView(label("Nenhum PC pareado ainda.", 14f, muted))
+                hosts.forEachIndexed { i, (addr, name) ->
+                    if (i > 0) list.addView(divider())
+                    val on = current != null && Palco.connectedName() == name
+                    list.addView(row(
+                        label(name + if (on) "\nConectado" else "", 15f, if (on) teal else ink).apply {
+                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        },
+                        flatButton("Esquecer") {
+                            Palco.forget(this, addr)
+                            toast("$name esquecido. Remova o teclado também no PC.")
+                            refresh()
+                        },
+                    ))
+                }
+            }
+        }
+
+        c.addView(sectionTitle("Na pulseira"))
+        c.addView(cardOf(
+            label("Próximo e Anterior são as setas do teclado (ou deslize para cima e para baixo). " +
+                "Tela preta é a tecla B, Iniciar é F5 e Sair é Esc, que servem no PowerPoint, " +
+                "LibreOffice Impress, Google Slides e leitores de PDF em tela cheia. " +
+                "O cronômetro roda na pulseira e vibra quando faltam 5 min, 1 min e quando o tempo acaba.",
+                14f, muted),
+        ))
+    }
+
+    private fun deviceName(): String? = try {
+        if (Palco.permitted(this)) getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter?.name
+        else null
+    } catch (_: SecurityException) { null }
+
     // ------------------------------------------------------------ live state
+
+    private fun palcoState(): Pair<String, Int> {
+        if (!Palco.permitted(this)) return "Falta liberar o Bluetooth" to amber
+        val name = Palco.connectedName()
+        return when {
+            name != null -> "Conectado a $name" to green
+            Palco.hosts().isEmpty() -> "Nenhum PC pareado" to muted
+            else -> "PC desconectado" to ink
+        }
+    }
 
     private fun pedidoState(): Pair<String, Int> {
         val (open, done) = Orders.counts()
@@ -721,6 +882,26 @@ class MainActivity : Activity() {
     private fun appToggleRow(app: Messages.App): View =
         toggleRow(app.label, { Messages.isOn(app.id) }) { Messages.setOn(this, app.id, !Messages.isOn(app.id)) }
 
+    /** Pills for picking one of [options] (key to label). */
+    private fun choiceRow(options: List<Pair<String, String>>, current: () -> String?, pick: (String) -> Unit): View {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        options.forEach { (key, text) ->
+            val pill = label(text, 14f, muted, bold = true).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+                setOnClickListener { pick(key); refresh() }
+            }
+            updaters += {
+                val on = current() == key
+                pill.setTextColor(if (on) Color.BLACK else muted)
+                pill.background = if (on) rounded(teal, dp(18)) else rounded(Color.TRANSPARENT, dp(18), line)
+            }
+            box.addView(pill, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
+        }
+        return box
+    }
+
     /** A name with an on/off pill; tapping either flips it. */
     private fun toggleRow(text: String, isOn: () -> Boolean, flipIt: () -> Unit): View {
         val name = label(text, 16f, ink)
@@ -778,3 +959,13 @@ class MainActivity : Activity() {
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
 }
+
+/** What each count means when Rumo vibrates the direction (same table as band/rumo/pages/nav.js). */
+private const val VIBE_LEGEND =
+    "Ligado, o número de vibrações diz a manobra:\n" +
+    "1 · vire à esquerda\n" +
+    "2 · vire à direita\n" +
+    "3 · retorno\n" +
+    "4 · rotatória\n" +
+    "Vibração longa · chegou\n" +
+    "Vem um aviso antes da curva e outro na hora de virar. Desligado, é uma vibração só por curva."
