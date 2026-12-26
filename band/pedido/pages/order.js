@@ -1,7 +1,7 @@
 import { DEVICE_WIDTH } from "../utils/config/device";
 import { showCrash } from "../utils/crash";
 import { ago, hhmm, pageRequest, parseParam } from "../utils/format";
-import { openMemo, poll } from "../utils/cache";
+import { editCache, openMemo, poll } from "../utils/cache";
 import { appTint, drawBadge, drawProgress, stageNames } from "../utils/apps";
 import { measureHeight } from "../utils/text";
 
@@ -11,6 +11,8 @@ const W = DEVICE_WIDTH;
 const TOP = 30;
 const PAD = 10;
 const REFRESH_S = 10;
+// A saved order older than this is not shown: its status has likely moved on.
+const CACHE_MAX_MS = 2 * 60 * 1000;
 
 /** One order: current status in large type, progress, and the steps seen so far. */
 Page({
@@ -30,7 +32,7 @@ Page({
         text_style: hmUI.text_style.WRAP, text: "Carregando...",
       });
       // The last order opened is kept: reopening it shows it at once.
-      this.state.memo = openMemo("order", this.state.key);
+      this.state.memo = openMemo("order", this.state.key, CACHE_MAX_MS);
       if (this.state.memo.last) this.draw(Object.assign({}, this.state.memo.last, { now: Date.now() }));
       this.refresh();
       this.state.tick = timer.createTimer(REFRESH_S * 1000, REFRESH_S * 1000, () => this.refresh());
@@ -53,7 +55,12 @@ Page({
   },
 
   hide() {
-    pageRequest(this, messageBuilder, "HIDE", { key: this.state.key })
+    const key = this.state.key;
+    pageRequest(this, messageBuilder, "HIDE", { key })
+      .then(() => {
+        // Off the saved list too, or the list shows it again until the phone answers.
+        editCache("list", (d) => Object.assign({}, d, { orders: (d.orders || []).filter((o) => o.key !== key) }));
+      })
       .then(() => timer.createTimer(30, 0, () => { if (!this.state.destroyed) hmApp.goBack(); }))
       .catch((e) => this.state.msg.setProperty(hmUI.prop.TEXT, String(e.message || e).slice(0, 80)));
   },

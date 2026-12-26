@@ -16,6 +16,8 @@ const BG = 0x1c1c1e;
 const BG_PRESSED = 0x3a3a3c;
 const TRACK = 0x3a3a3c;
 const REFRESH_S = 10;
+// A saved list older than this is not shown: orders end or go away on the phone.
+const CACHE_MAX_MS = 2 * 60 * 1000;
 const BADGE = ICON_SIZE;
 const LIST_Y = TOP + 40;
 const IN = 14; // inner margin of a card
@@ -106,7 +108,7 @@ Page({
     try {
       const st = this.state;
       st.list = createList();
-      st.memo = openMemo("list");
+      st.memo = openMemo("list", "", CACHE_MAX_MS);
       hmUI.createWidget(hmUI.widget.TEXT, {
         x: 8, y: TOP, w: W - 16, h: 30, color: 0xffffff, text_size: 20,
         align_h: hmUI.align.CENTER_H, align_v: hmUI.align.CENTER_V, text: "Pedidos",
