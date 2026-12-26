@@ -29,6 +29,14 @@ const BADGES = {
 const CLAUDE = { letter: ">", color: 0xd97757, ink: 0xffffff };
 const OTHER = { letter: "?", color: 0x666666, ink: 0xffffff };
 
+// Source apps with a real icon in assets/band7/apps (tools/make_app_icons.py, 22 px).
+const ICONS = ["wa", "tg", "ig", "dc", "ifood", "99", "meli", "shopee", "amazon", "ali"];
+
+/** Path of the source app's icon, or "" to draw its letter. */
+export function iconOf(item) {
+  return item.src !== "claude" && ICONS.indexOf(item.app) >= 0 ? "apps/" + item.app + ".png" : "";
+}
+
 export function badgeOf(item) {
   if (item.src === "claude") return CLAUDE;
   return BADGES[item.app] || OTHER;

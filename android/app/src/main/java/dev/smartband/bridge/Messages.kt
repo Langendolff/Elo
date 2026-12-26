@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.Parcelable
+import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import org.json.JSONArray
@@ -55,6 +56,10 @@ object Messages {
         var updated = 0L
         var reply: Notification.Action? = null
         var markRead: Notification.Action? = null
+        /** The app's notification for this chat, to dismiss it (not kept). */
+        var notifKey: String? = null
+        /** Read on the phone or dismissed on the band: off the band's list until a new message. */
+        var dismissed = false
     }
 
     private val chats = LinkedHashMap<String, Chat>()
@@ -139,6 +144,8 @@ object Messages {
         }
         chat.unread += added
         chat.updated = System.currentTimeMillis()
+        chat.notifKey = sbn.key
+        if (added > 0) chat.dismissed = false
 
         if (replyAction != null) chat.reply = replyAction
         (n.actions ?: emptyArray()).firstOrNull {
@@ -147,6 +154,80 @@ object Messages {
         while (chats.size > MAX_CHATS) chats.remove(chats.keys.first())
         save()
         if (added > 0) toInbox(context, chat, app, added, quiet)
+    }
+
+    /**
+     * The app took its notification away. When that is because the chat was
+     * seen (opened on the phone, the notification tapped or swiped away), the
+     * chat leaves the band's list and its notice leaves Avisos.
+     */
+    @Synchronized
+    fun onRemoved(context: Context, sbn: StatusBarNotification, reason: Int) {
+        val app = appOf(sbn.packageName) ?: return
+        if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        if (reason !in SEEN_REASONS) return
+        init(context)
+        val n = sbn.notification
+        val chat = chats[app.id + ":" + (n.shortcutId ?: sbn.tag ?: sbn.id.toString())] ?: return
+        dismissLocal(chat)
+    }
+
+    /**
+     * When the listener (re)connects: chats whose notification is gone were seen
+     * while Elo was not listening, so they leave the band's list too.
+     */
+    @Synchronized
+    fun onListenerConnected(context: Context, active: Array<StatusBarNotification>) {
+        init(context)
+        val open = HashSet<String>()
+        for (sbn in active) {
+            val app = appOf(sbn.packageName) ?: continue
+            val n = sbn.notification
+            if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) continue
+            open += app.id + ":" + (n.shortcutId ?: sbn.tag ?: sbn.id.toString())
+        }
+        chats.values.filter { !it.dismissed && it.key !in open }.forEach(::dismissLocal)
+    }
+
+    private val SEEN_REASONS = setOf(
+        NotificationListenerService.REASON_CLICK,
+        NotificationListenerService.REASON_CANCEL,
+        NotificationListenerService.REASON_CANCEL_ALL,
+        NotificationListenerService.REASON_APP_CANCEL,
+        NotificationListenerService.REASON_APP_CANCEL_ALL,
+        NotificationListenerService.REASON_LISTENER_CANCEL,
+        NotificationListenerService.REASON_LISTENER_CANCEL_ALL,
+        NotificationListenerService.REASON_GROUP_SUMMARY_CANCELED,
+    )
+
+    private fun dismissLocal(chat: Chat) {
+        chat.dismissed = true
+        chat.unread = 0
+        chat.notifKey = null
+        Inbox.remove("recado:" + chat.key)
+        save()
+    }
+
+    /**
+     * From the band: marks the chat read in its app when the notification offers
+     * that, takes the notification off the phone, and the chat off the band's list.
+     */
+    fun dismiss(key: String): JSONObject {
+        val (chat, ctx) = synchronized(this) { chats[key] to appContext }
+        if (chat == null || ctx == null) return JSONObject().put("ok", false).put("error", "conversa não encontrada")
+        chat.markRead?.let {
+            try {
+                it.actionIntent.send(ctx, 0, Intent())
+            } catch (e: Exception) {
+                Log.w(TAG, "mark as read failed: $e")
+            }
+        }
+        chat.notifKey?.let { MediaNotificationListener.dismiss(it) }
+        synchronized(this) {
+            chat.markRead = null
+            dismissLocal(chat)
+        }
+        return JSONObject().put("ok", true)
     }
 
     /** One "Avisos" item per chat, opening it in Recado; Elo's own notice if the app is relayed. */
@@ -229,6 +310,7 @@ object Messages {
     fun chatsJson(): JSONObject {
         val arr = JSONArray()
         for (c in visible().reversed()) {
+            if (c.dismissed) continue
             val last = c.messages.lastOrNull()
             arr.put(JSONObject()
                 .put("key", c.key)
@@ -256,6 +338,7 @@ object Messages {
             .put("now", System.currentTimeMillis())
             .put("key", c.key).put("app", c.app).put("title", c.title).put("group", c.group)
             .put("canReply", c.reply != null)
+            .put("canMarkRead", c.markRead != null)
             .put("messages", msgs)
     }
 
@@ -322,7 +405,7 @@ object Messages {
             for (c in chats.values) arr.put(JSONObject()
                 .put("key", c.key).put("title", c.title).put("group", c.group)
                 .put("app", c.app).put("pkg", c.pkg)
-                .put("unread", c.unread).put("updated", c.updated)
+                .put("unread", c.unread).put("updated", c.updated).put("dismissed", c.dismissed)
                 .put("messages", JSONArray(c.messages)))
             f.writeText(JSONObject().put("chats", arr).toString())
         } catch (e: Exception) {
@@ -345,6 +428,7 @@ object Messages {
                 c.title = j.optString("title"); c.group = j.optBoolean("group"); c.pkg = j.optString("pkg", c.pkg)
                 c.app = j.optString("app", appOf(c.pkg)?.id ?: "wa")
                 c.unread = j.optInt("unread"); c.updated = j.optLong("updated")
+                c.dismissed = j.optBoolean("dismissed")
                 val m = j.optJSONArray("messages") ?: JSONArray()
                 for (k in 0 until m.length()) c.messages += m.getJSONObject(k)
                 chats[c.key] = c

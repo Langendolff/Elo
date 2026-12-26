@@ -1,7 +1,7 @@
 import { DEVICE_WIDTH } from "../utils/config/device";
 import { showCrash } from "../utils/crash";
 import { ago, pageRequest } from "../utils/format";
-import { BAND_APPS, badgeOf } from "../utils/apps";
+import { BAND_APPS, badgeOf, iconOf } from "../utils/apps";
 import { openMemo, poll } from "../utils/cache";
 import { createList, setOnce, syncRows } from "../utils/rows";
 
@@ -16,7 +16,9 @@ const BG_READ = 0x121214;
 const BG_PRESSED = 0x3a3a3c;
 const ACCENT = 0xff5f87;
 const REFRESH_S = 10;
-const BADGE = 20;
+// A saved list older than this is not shown: notices read on the phone leave it.
+const CACHE_MAX_MS = 2 * 60 * 1000;
+const BADGE = 22;
 const OPEN_GAP_MS = 1500; // one launch per tap; a second startApp on the way out can crash
 const LIST_Y = TOP + 40;
 const NAME_X = 14 + BADGE + 6;
@@ -29,26 +31,29 @@ function rowSpec(open) {
       ["bg", hmUI.widget.BUTTON],
       ["dot", hmUI.widget.FILL_RECT],
       ["letter", hmUI.widget.TEXT],
+      ["icon", hmUI.widget.IMG],
       ["name", hmUI.widget.TEXT],
       ["body", hmUI.widget.TEXT],
       ["pill", hmUI.widget.FILL_RECT],
       ["count", hmUI.widget.TEXT],
       ["unread", hmUI.widget.FILL_RECT],
     ],
-    tapParts: ["letter", "name", "body"],
+    tapParts: ["letter", "icon", "name", "body"],
     open,
     view(it, i, row) {
       const y = LIST_Y + i * (ROW_H + GAP);
       const b = badgeOf(it);
       const pill = !it.read && it.count > 1;
+      const src = iconOf(it);
       return {
         bg: {
           x: 6, y, w: W - 12, h: ROW_H, radius: 12, text: "",
           normal_color: it.read ? BG_READ : BG, press_color: BG_PRESSED, click_func: row.tap,
         },
-        dot: { x: 14, y: y + 7, w: BADGE, h: BADGE, radius: BADGE / 2, color: b.color },
+        icon: { hidden: !src, x: 14, y: y + 6, w: BADGE, h: BADGE, src: src || "apps/wa.png" },
+        dot: { hidden: !!src, x: 14, y: y + 6, w: BADGE, h: BADGE, radius: BADGE / 2, color: b.color },
         letter: {
-          x: 14, y: y + 7, w: BADGE, h: BADGE, color: b.ink,
+          hidden: !!src, x: 14, y: y + 6, w: BADGE, h: BADGE, color: b.ink,
           text_size: b.letter.length > 1 ? Math.round(BADGE * 0.5) : Math.round(BADGE * 0.62),
           align_h: hmUI.align.CENTER_H, align_v: hmUI.align.CENTER_V, text: b.letter,
         },
@@ -93,7 +98,7 @@ Page({
       const st = this.state;
       st.list = createList();
       st.spec = rowSpec((it) => this.open(it));
-      st.memo = openMemo("list");
+      st.memo = openMemo("list", "", CACHE_MAX_MS);
       hmUI.createWidget(hmUI.widget.TEXT, {
         x: 8, y: TOP, w: W - 16, h: 30, color: 0xffffff, text_size: 20,
         align_h: hmUI.align.CENTER_H, align_v: hmUI.align.CENTER_V, text: "Avisos",

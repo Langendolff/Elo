@@ -17,6 +17,7 @@ const ROUTES = {
   CHAT: (p) => "/msg/chat?key=" + enc(p.key) + "&limit=" + (p.limit || 20),
   REPLY: (p) => "/msg/reply?key=" + enc(p.key) + "&text=" + enc(p.text),
   READ: (p) => "/msg/read?key=" + enc(p.key),
+  DISMISS: (p) => "/msg/dismiss?key=" + enc(p.key),
   REPLIES: () => "/msg/replies",
 };
 

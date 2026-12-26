@@ -25,6 +25,24 @@
         <package android:name="net.osmand" />
         <package android:name="net.osmand.plus" />
         <package android:name="net.osmand.dev" />
+        <!-- Pedido: iFood's order notification is a custom layout, read with iFood's
+             resources; and the icons of the order and chat apps, for the band's badges. -->
+        <package android:name="br.com.brainweb.ifood" />
+        <package android:name="com.grability.rappi" />
+        <package android:name="com.ubercab.eats" />
+        <package android:name="com.ubercab" />
+        <package android:name="com.taxis99" />
+        <package android:name="sinet.startup.inDriver" />
+        <package android:name="com.mercadolibre" />
+        <package android:name="com.shopee.br" />
+        <package android:name="com.amazon.mShop.android.shopping" />
+        <package android:name="com.alibaba.aliexpresshd" />
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+        <package android:name="org.telegram.messenger" />
+        <package android:name="org.telegram.messenger.web" />
+        <package android:name="com.instagram.android" />
+        <package android:name="com.discord" />
     </queries>
 
     <application

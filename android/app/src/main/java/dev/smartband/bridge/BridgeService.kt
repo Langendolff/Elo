@@ -93,6 +93,11 @@ class BridgeService : Service() {
         if (path.startsWith("/msg/")) return routeMessages(path.removePrefix("/msg"), q)
         if (path.startsWith("/wa/")) return routeMessages(path.removePrefix("/wa"), q)
         if (path.startsWith("/orders/")) return routeOrders(path, q)
+        if (path == "/app-icon") {
+            val size = (q["size"]?.toIntOrNull() ?: 192).coerceIn(16, 512)
+            return AppIcons.png(this, q["app"] ?: "", size)
+                ?.let { HttpResponse(200, "image/png", it) } ?: HttpResponse.error(404, "app não instalado")
+        }
         if (path.startsWith("/inbox/")) return routeInbox(path, q)
         if (path == "/palco/status") return HttpResponse.json(Palco.status(this).toString())
         if (path == "/palco/press") return HttpResponse.json(Palco.press(this, q["key"] ?: "").toString())
@@ -180,6 +185,7 @@ class BridgeService : Service() {
                 else HttpResponse.json(Messages.reply(key, text).toString())
             }
             "/read" -> HttpResponse.json(Messages.markRead(key).toString())
+            "/dismiss" -> HttpResponse.json(Messages.dismiss(key).toString())
             "/replies" -> HttpResponse.json(Messages.repliesJson(this).toString())
             "/clear" -> { Messages.clear(); HttpResponse.json("""{"ok":true}""") }
             else -> HttpResponse.error(404, "unknown path $path")
@@ -191,7 +197,8 @@ class BridgeService : Service() {
         return when (path) {
             "/orders/list" -> HttpResponse.json(Orders.listJson().toString())
             "/orders/order" -> Orders.orderJson(key)
-                ?.let { HttpResponse.json(it.toString()) } ?: HttpResponse.error(404, "pedido não encontrado")
+                ?.let { HttpResponse.json(it.toString()) }
+                ?: HttpResponse.error(404, "pedido não encontrado").also { android.util.Log.w("BandBridge", "order not found: [$key]") }
             "/orders/hide" -> HttpResponse.json(Orders.hide(key).toString())
             else -> HttpResponse.error(404, "unknown path $path")
         }

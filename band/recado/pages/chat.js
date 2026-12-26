@@ -2,8 +2,8 @@ import { DEVICE_WIDTH } from "../utils/config/device";
 import { showCrash } from "../utils/crash";
 import { go } from "../utils/nav";
 import { measureHeight } from "../utils/text";
-import { hhmm, parseParam } from "../utils/format";
-import { openMemo, poll } from "../utils/cache";
+import { hhmm, pageRequest, parseParam } from "../utils/format";
+import { editCache, openMemo, poll } from "../utils/cache";
 
 const { messageBuilder } = getApp()._options.globalData;
 
@@ -19,7 +19,7 @@ const REFRESH_S = 10;
 
 /** One conversation: latest messages (oldest first) and the reply buttons. Param: { key, title } */
 Page({
-  state: { destroyed: false, key: "", title: "", widgets: [], sig: "", tick: null, memo: null },
+  state: { destroyed: false, key: "", title: "", widgets: [], sig: "", tick: null, memo: null, dismissing: false },
 
   onInit(param) {
     const p = parseParam(param);
@@ -54,6 +54,19 @@ Page({
       });
   },
 
+  dismiss() {
+    if (this.state.dismissing) return;
+    this.state.dismissing = true;
+    const key = this.state.key;
+    pageRequest(this, messageBuilder, "DISMISS", { key })
+      .then(() => {
+        // Off the saved list too, or the list shows it again until the phone answers.
+        editCache("chats", (d) => Object.assign({}, d, { chats: (d.chats || []).filter((c) => c.key !== key) }));
+      })
+      .then(() => timer.createTimer(30, 0, () => { if (!this.state.destroyed) hmApp.goBack(); }))
+      .catch(() => { this.state.dismissing = false; });
+  },
+
   add(type, o) {
     const w = hmUI.createWidget(type, o);
     this.state.widgets.push(w);
@@ -63,7 +76,7 @@ Page({
   draw(res) {
     const st = this.state;
     const msgs = res.messages || [];
-    const sig = res.error || msgs.map((m) => m.ts + m.text.length).join(",") + ":" + res.canReply;
+    const sig = res.error || msgs.map((m) => m.ts + m.text.length).join(",") + ":" + res.canReply + ":" + res.canMarkRead;
     if (sig === st.sig) return;
     st.sig = sig;
     st.widgets.forEach((w) => hmUI.deleteWidget(w));
@@ -106,25 +119,28 @@ Page({
     });
 
     y += 6;
-    if (!res.canReply) {
+    const button = (label, color, ink, onTap) => {
+      this.add(hmUI.widget.BUTTON, {
+        x: 10, y, w: W - 20, h: 44, radius: 22, text: label, text_size: 16,
+        color: ink, normal_color: color, press_color: 0xaaaaaa, click_func: onTap,
+      });
+      y += 50;
+    };
+    if (res.canReply) {
+      const p = { key: st.key, title: res.title || st.title };
+      button("Escrever", ACCENT, 0x000000, () => go("pages/keyboard", p));
+      button("Respostas prontas", 0xdddddd, 0x000000, () => go("pages/reply", p));
+    } else {
       this.add(hmUI.widget.TEXT, {
         x: 10, y, w: W - 20, h: 54, color: 0x888888, text_size: 13,
         align_h: hmUI.align.CENTER_H, align_v: hmUI.align.TOP,
         text_style: hmUI.text_style.WRAP,
         text: "Para responder, espere uma nova mensagem desta conversa.",
       });
-      return;
+      y += 58;
     }
-    const button = (label, color, onTap) => {
-      this.add(hmUI.widget.BUTTON, {
-        x: 10, y, w: W - 20, h: 44, radius: 22, text: label, text_size: 16,
-        color: 0x000000, normal_color: color, press_color: 0xaaaaaa, click_func: onTap,
-      });
-      y += 50;
-    };
-    const p = { key: st.key, title: res.title || st.title };
-    button("Escrever", ACCENT, () => go("pages/keyboard", p));
-    button("Respostas prontas", 0xdddddd, () => go("pages/reply", p));
+    // Marks it read in the app when it can, and takes it off the phone and this list.
+    button(res.canMarkRead ? "Marcar como lida" : "Dispensar", 0x3a3a3c, 0xffffff, () => this.dismiss());
     this.add(hmUI.widget.FILL_RECT, { x: 0, y, w: W, h: 30, color: 0x000000 }); // bottom margin
   },
 });

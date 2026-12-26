@@ -6,6 +6,10 @@ import android.app.NotificationManager
 import android.content.Context
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -128,9 +132,15 @@ object Orders {
         val n = sbn.notification
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         val ex = n.extras
-        val title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
-        val text = (ex.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: ex.getCharSequence(Notification.EXTRA_TEXT)
+        var title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+        var text = (ex.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: ex.getCharSequence(Notification.EXTRA_TEXT)
             ?: n.tickerText)?.toString()?.trim().orEmpty()
+        if (title.isEmpty() && text.isEmpty()) {
+            // iFood's live order notification has no title or text: it is all in a custom layout.
+            val lines = customViewText(context, sbn.packageName, n)
+            title = lines.firstOrNull().orEmpty()
+            text = joinLines(lines.drop(1))
+        }
         if (title.isEmpty() && text.isEmpty()) return
 
         val ongoing = n.flags and Notification.FLAG_ONGOING_EVENT != 0
@@ -190,6 +200,46 @@ object Orders {
         save()
     }
 
+    /** The visible texts of a notification's custom layout, in order (collapsed layout first). */
+    @Suppress("DEPRECATION")
+    private fun customViewText(context: Context, pkg: String, n: Notification): List<String> {
+        // The layout's ids belong to the other app: inflate it with that app's resources.
+        val app = try {
+            context.createPackageContext(pkg, Context.CONTEXT_RESTRICTED)
+        } catch (e: Exception) {
+            Log.w(TAG, "cannot open $pkg resources: $e"); return emptyList()
+        }
+        for (rv in listOfNotNull(n.contentView, n.bigContentView)) {
+            try {
+                val out = ArrayList<String>()
+                collectText(rv.apply(app, FrameLayout(app)), out)
+                if (out.isNotEmpty()) return out
+            } catch (e: Exception) {
+                Log.w(TAG, "cannot read custom notification layout: $e")
+            }
+        }
+        return emptyList()
+    }
+
+    private fun collectText(v: View, out: MutableList<String>) {
+        if (v.visibility != View.VISIBLE) return
+        if (v is TextView) {
+            val t = v.text?.toString()?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
+            if (t.isNotEmpty() && t !in out) out += t
+        }
+        if (v is ViewGroup) for (i in 0 until v.childCount) collectText(v.getChildAt(i), out)
+    }
+
+    /** "Previsão de entrega:" + "21:37 - 21:47" on one line; other lines apart. */
+    private fun joinLines(lines: List<String>): String {
+        val sb = StringBuilder()
+        for (l in lines) {
+            if (sb.isNotEmpty()) sb.append(if (sb.endsWith(":")) " " else " · ")
+            sb.append(l)
+        }
+        return sb.toString()
+    }
+
     private fun plain(s: String) =
         Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
 
@@ -241,6 +291,50 @@ object Orders {
     }
 
     private fun label(appId: String) = APPS.firstOrNull { it.id == appId }?.label ?: appId
+    private fun kind(appId: String) = APPS.firstOrNull { it.id == appId }?.kind ?: ""
+
+    // Stage of an order from its wording, checked from the last stage back:
+    // 1 confirmed, 2 preparing / driver coming / shipped, 3 on the way / riding /
+    // out for delivery, 4 delivered / arrived. 0 unknown, -1 cancelled.
+    private val STAGES = mapOf(
+        "Comida" to listOf(
+            4 to Regex("""\b(entregue|chegou|finaliz|concluid)"""),
+            3 to Regex("""\b(saiu|a caminho|caminho|entregador|chegando|rota|coletad|retirad)"""),
+            2 to Regex("""\b(prepar|cozinha|separand)"""),
+            1 to Regex("""\b(confirmad|aceit|recebid|aguardando|realizad|feito)""")),
+        "Corrida" to listOf(
+            4 to Regex("""\b(finaliz|concluid|chegou ao destino|fim da viagem|avalie)"""),
+            3 to Regex("""\b(em viagem|viagem iniciada|a caminho do destino|embarc|destino)"""),
+            2 to Regex("""\b(motorista|a caminho|chega|chegando|chegou|esta aqui|aguardando voce)"""),
+            1 to Regex("""\b(procurando|buscando|confirmad|solicita)""")),
+        "Compras" to listOf(
+            4 to Regex("""\b(entregue|chegou)"""),
+            3 to Regex("""\b(saiu para entrega|a caminho|rota de entrega|chega hoje)"""),
+            2 to Regex("""\b(enviad|despachad|transportadora|em transito|coletad|postad)"""),
+            1 to Regex("""\b(confirmad|aprovad|pagamento|preparand|separand|recebid)""")),
+    )
+    private val CANCELLED = Regex("""\b(cancelad|recusad|estornad)""")
+
+    private fun stage(o: Order): Int {
+        val words = plain(o.title + " " + o.text)
+        if (CANCELLED.containsMatchIn(words)) return -1
+        val rules = STAGES[kind(o.app)] ?: return 0
+        return rules.firstOrNull { it.second.containsMatchIn(words) }?.first ?: 0
+    }
+
+    // "21:37 - 21:47", "21h37", "em 5 min".
+    private val ETA_RANGE = Regex("""(\d{1,2})[:h](\d{2})(?:\s*(?:-|–|a|até)\s*(\d{1,2})[:h](\d{2}))?""")
+    private val ETA_MIN = Regex("""(\d{1,3})\s*min\b""")
+
+    /** The expected time of the order, for the band's big line: "21:37–21:47", "5 min" or "". */
+    private fun eta(o: Order): String {
+        val s = o.title + " " + o.text
+        ETA_RANGE.find(s)?.let { m ->
+            val (h1, m1, h2, m2) = m.destructured
+            return if (h2.isEmpty()) "$h1:$m1" else "$h1:$m1–$h2:$m2"
+        }
+        return ETA_MIN.find(s)?.let { it.groupValues[1] + " min" } ?: ""
+    }
 
     @Synchronized
     fun listJson(): JSONObject {
@@ -250,6 +344,7 @@ object Orders {
         val list = visible().reversed().sortedBy { if (it.active) 0 else 1 }
         for (o in list) arr.put(JSONObject()
             .put("key", o.key).put("app", o.app).put("label", label(o.app))
+            .put("kind", kind(o.app)).put("stage", stage(o)).put("eta", eta(o))
             .put("title", o.title.take(120)).put("text", o.text.take(160))
             .put("progress", o.progress).put("active", o.active).put("ts", o.updated))
         return JSONObject().put("now", System.currentTimeMillis()).put("orders", arr)
@@ -262,6 +357,7 @@ object Orders {
         return JSONObject()
             .put("now", System.currentTimeMillis())
             .put("key", o.key).put("app", o.app).put("label", label(o.app))
+            .put("kind", kind(o.app)).put("stage", stage(o)).put("eta", eta(o))
             .put("title", o.title).put("text", o.text.take(600))
             .put("progress", o.progress).put("active", o.active)
             .put("ts", o.updated).put("created", o.created)

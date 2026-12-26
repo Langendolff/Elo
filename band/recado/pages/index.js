@@ -16,14 +16,18 @@ const BG = 0x1c1c1e;
 const BG_PRESSED = 0x3a3a3c;
 const ACCENT = 0x5ac8fa;
 const REFRESH_S = 15;
-// Which app a chat came from: a letter in the app's color, left of the name.
+// A saved list older than this is not shown: chats read on the phone leave it.
+const CACHE_MAX_MS = 2 * 60 * 1000;
+// Which app a chat came from: its icon (assets/band7/apps, made by
+// tools/make_app_icons.py), or a letter in its color when the icon is missing.
 const APPS = {
   wa: { letter: "W", color: 0x25d366 },
   tg: { letter: "T", color: 0x2aabee },
   ig: { letter: "I", color: 0xe1306c },
   dc: { letter: "D", color: 0x5865f2 },
 };
-const BADGE = 18;
+const ICONS = ["wa", "tg", "ig", "dc"];
+const BADGE = 22;
 const NAME_X = 14 + BADGE + 6;
 const EMPTY = "Você não tem novas mensagens.\n\nAs conversas aparecem aqui quando chega uma mensagem no WhatsApp, Telegram, Instagram ou Discord.";
 
@@ -32,25 +36,28 @@ const ROW = {
     ["bg", hmUI.widget.BUTTON],
     ["dot", hmUI.widget.FILL_RECT],
     ["letter", hmUI.widget.TEXT],
+    ["icon", hmUI.widget.IMG],
     ["name", hmUI.widget.TEXT],
     ["last", hmUI.widget.TEXT],
     ["pill", hmUI.widget.FILL_RECT],
     ["count", hmUI.widget.TEXT],
   ],
-  tapParts: ["letter", "name", "last"],
+  tapParts: ["letter", "icon", "name", "last"],
   open: (c) => go("pages/chat", { key: c.key, title: c.title }),
   view(c, i, row) {
     const y = LIST_Y + i * (ROW_H + GAP);
     const app = APPS[c.app] || APPS.wa;
     const unread = !!c.unread;
+    const icon = ICONS.indexOf(c.app) >= 0;
     return {
       bg: {
         x: 6, y, w: W - 12, h: ROW_H, radius: 12, text: "",
         normal_color: BG, press_color: BG_PRESSED, click_func: row.tap,
       },
-      dot: { x: 14, y: y + 7, w: BADGE, h: BADGE, radius: BADGE / 2, color: app.color },
+      icon: { hidden: !icon, x: 14, y: y + 5, w: BADGE, h: BADGE, src: "apps/" + (icon ? c.app : "wa") + ".png" },
+      dot: { hidden: icon, x: 14, y: y + 5, w: BADGE, h: BADGE, radius: BADGE / 2, color: app.color },
       letter: {
-        x: 14, y: y + 7, w: BADGE, h: BADGE, color: 0xffffff, text_size: 12,
+        hidden: icon, x: 14, y: y + 5, w: BADGE, h: BADGE, color: 0xffffff, text_size: 13,
         align_h: hmUI.align.CENTER_H, align_v: hmUI.align.CENTER_V, text: app.letter,
       },
       name: {
@@ -85,7 +92,7 @@ Page({
     try {
       const st = this.state;
       st.list = createList();
-      st.memo = openMemo("chats");
+      st.memo = openMemo("chats", "", CACHE_MAX_MS);
       hmUI.createWidget(hmUI.widget.TEXT, {
         x: 8, y: TOP, w: W - 16, h: 30, color: 0xffffff, text_size: 20,
         align_h: hmUI.align.CENTER_H, align_v: hmUI.align.CENTER_V, text: "Conversas",

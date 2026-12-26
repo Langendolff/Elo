@@ -2,7 +2,7 @@ import { DEVICE_WIDTH } from "../utils/config/device";
 import { showCrash } from "../utils/crash";
 import { ago, hhmm, pageRequest, parseParam } from "../utils/format";
 import { openMemo, poll } from "../utils/cache";
-import { drawBadge, drawProgress } from "../utils/apps";
+import { appTint, drawBadge, drawProgress, stageNames } from "../utils/apps";
 import { measureHeight } from "../utils/text";
 
 const { messageBuilder } = getApp()._options.globalData;
@@ -10,17 +10,20 @@ const { messageBuilder } = getApp()._options.globalData;
 const W = DEVICE_WIDTH;
 const TOP = 30;
 const PAD = 10;
-const ACCENT = 0xffa726;
 const REFRESH_S = 10;
 
 /** One order: current status in large type, progress, and the steps seen so far. */
 Page({
   state: { destroyed: false, key: "", widgets: [], tick: null, sig: null, msg: null, head: null, headText: "", memo: null },
 
-  build(param) {
+  // Zepp OS 1.0 hands gotoPage's param to onInit; build() gets nothing.
+  onInit(param) {
+    this.state.key = parseParam(param).key || "";
+  },
+
+  build() {
     this.state.destroyed = false;
     try {
-      this.state.key = parseParam(param).key || "";
       this.state.msg = hmUI.createWidget(hmUI.widget.TEXT, {
         x: PAD, y: TOP + 40, w: W - 2 * PAD, h: 120, color: 0x888888, text_size: 15,
         align_h: hmUI.align.CENTER_H, align_v: hmUI.align.TOP,
@@ -59,7 +62,7 @@ Page({
     const st = this.state;
     // The "5 min" in the header changes every minute: only that text is set then.
     const headText = o.label + " · " + (o.active ? ago(o.now - o.ts) : "encerrado");
-    const sig = o.ts + "/" + o.active + "/" + o.progress + "/" + (o.steps || []).length;
+    const sig = [o.ts, o.active, o.progress, o.stage, o.eta, (o.steps || []).length].join("/");
     if (sig === st.sig) {
       if (headText !== st.headText && st.head) {
         st.headText = headText;
@@ -79,56 +82,130 @@ Page({
       return w;
     };
 
-    drawBadge(add, o.app, PAD, TOP + 4, 22);
+    const live = o.active && o.stage !== -1;
+    const tint = live ? appTint(o.app) : 0x777777;
+    const IW = W - 2 * PAD;
+
+    drawBadge(add, o.app, PAD, TOP + 1, 28, live);
     st.headText = headText;
     st.head = add(hmUI.widget.TEXT, {
-      x: PAD + 28, y: TOP, w: W - 2 * PAD - 28, h: 30, color: 0xcccccc, text_size: 16,
+      x: PAD + 34, y: TOP, w: IW - 34, h: 30, color: 0xbbbbbb, text_size: 16,
       align_h: hmUI.align.LEFT, align_v: hmUI.align.CENTER_V,
       text_style: hmUI.text_style.ELLIPSIS, text: headText,
     });
     let y = TOP + 40;
 
+    // Current status, large.
     const title = o.title || o.text || "";
-    const tSize = title.length > 60 ? 18 : 21;
-    const tH = Math.min(150, measureHeight(title, tSize, W - 2 * PAD));
+    const tSize = title.length > 60 ? 19 : 22;
+    const tH = Math.min(160, measureHeight(title, tSize, IW));
     add(hmUI.widget.TEXT, {
-      x: PAD, y, w: W - 2 * PAD, h: tH, color: o.active ? 0xffffff : 0x999999, text_size: tSize,
+      x: PAD, y, w: IW, h: tH, color: live ? 0xffffff : 0x999999, text_size: tSize,
       align_h: hmUI.align.LEFT, align_v: hmUI.align.TOP, text_style: hmUI.text_style.WRAP, text: title,
     });
-    y += tH + 6;
+    y += tH + 8;
 
-    if (o.title && o.text) {
-      const h = Math.min(200, measureHeight(o.text, 15, W - 2 * PAD));
+    if (o.stage === -1) {
+      add(hmUI.widget.FILL_RECT, { x: PAD, y, w: 100, h: 28, radius: 14, color: 0x3a1a1a });
       add(hmUI.widget.TEXT, {
-        x: PAD, y, w: W - 2 * PAD, h, color: 0xaaaaaa, text_size: 15,
-        align_h: hmUI.align.LEFT, align_v: hmUI.align.TOP, text_style: hmUI.text_style.WRAP, text: o.text,
+        x: PAD, y, w: 100, h: 28, color: 0xff453a, text_size: 15,
+        align_h: hmUI.align.CENTER_H, align_v: hmUI.align.CENTER_V, text: "Cancelado",
       });
-      y += h + 6;
-    }
-    if (o.active && o.progress >= 0) {
-      drawProgress(add, PAD, y + 4, W - 2 * PAD, o.progress, ACCENT);
-      y += 16;
+      y += 40;
     }
 
+    // Expected time in a card. Its line is left out of the text below.
+    const eta = o.active && o.stage !== -1 ? o.eta || "" : "";
+    if (eta) {
+      add(hmUI.widget.FILL_RECT, { x: PAD, y, w: IW, h: 64, radius: 14, color: 0x1c1c1e });
+      add(hmUI.widget.FILL_RECT, { x: PAD, y: y + 14, w: 4, h: 36, radius: 2, color: tint });
+      add(hmUI.widget.TEXT, {
+        x: PAD + 14, y: y + 7, w: IW - 20, h: 20, color: 0x999999, text_size: 13,
+        align_h: hmUI.align.LEFT, align_v: hmUI.align.CENTER_V,
+        text: eta.indexOf("min") > 0 ? "Chega em" : "Previsão",
+      });
+      add(hmUI.widget.TEXT, {
+        x: PAD + 14, y: y + 26, w: IW - 20, h: 32, color: 0xffffff, text_size: eta.length > 6 ? 24 : 28,
+        align_h: hmUI.align.LEFT, align_v: hmUI.align.CENTER_V, text: eta,
+      });
+      y += 76;
+    }
+
+    const etaDigits = eta.split(/[–\s]/)[0].replace(/\D/g, "");
+    const rest = o.title && o.text
+      ? o.text.split(" · ").filter((p) => !etaDigits || p.replace(/\D/g, "").indexOf(etaDigits) < 0).join("\n")
+      : "";
+    if (rest) {
+      const h = Math.min(200, measureHeight(rest, 15, IW));
+      add(hmUI.widget.TEXT, {
+        x: PAD, y, w: IW, h, color: 0xaaaaaa, text_size: 15,
+        align_h: hmUI.align.LEFT, align_v: hmUI.align.TOP, text_style: hmUI.text_style.WRAP, text: rest,
+      });
+      y += h + 8;
+    }
+
+    if (live && o.progress >= 0) {
+      drawProgress(add, PAD, y + 4, IW, o.progress, tint);
+      y += 20;
+    }
+
+    // Stages: done in the app's color, the current one larger, the next ones dim.
+    const names = stageNames(o.kind);
+    if (names && o.stage > 0) {
+      y += 4;
+      const STEP = 30;
+      names.forEach((name, i) => {
+        const n = i + 1;
+        const done = n <= o.stage;
+        const cur = n === o.stage && o.active;
+        const cy = y + i * STEP + 10; // center of the dot
+        if (i < names.length - 1) {
+          add(hmUI.widget.FILL_RECT, {
+            x: PAD + 7, y: cy, w: 2, h: STEP, color: n < o.stage ? tint : 0x3a3a3c,
+          });
+        }
+        const d = cur ? 16 : 10;
+        add(hmUI.widget.FILL_RECT, {
+          x: PAD + 8 - d / 2, y: cy - d / 2, w: d, h: d, radius: d / 2, color: done ? tint : 0x3a3a3c,
+        });
+        add(hmUI.widget.TEXT, {
+          x: PAD + 26, y: cy - 11, w: IW - 26, h: 22,
+          color: cur ? 0xffffff : done ? 0xaaaaaa : 0x5a5a5e, text_size: cur ? 17 : 15,
+          align_h: hmUI.align.LEFT, align_v: hmUI.align.CENTER_V, text: name,
+        });
+      });
+      y += names.length * STEP + 6;
+    }
+
+    // What the app said, newest first, on a thin timeline.
     const steps = (o.steps || []).slice().reverse();
     if (steps.length > 1) {
-      y += 8;
+      y += 6;
+      add(hmUI.widget.FILL_RECT, { x: PAD, y, w: IW, h: 1, color: 0x2c2c2e });
+      y += 10;
       add(hmUI.widget.TEXT, {
-        x: PAD, y, w: W - 2 * PAD, h: 22, color: ACCENT, text_size: 14,
-        align_h: hmUI.align.LEFT, align_v: hmUI.align.CENTER_V, text: "ETAPAS",
+        x: PAD, y, w: IW, h: 20, color: 0x777777, text_size: 13,
+        align_h: hmUI.align.LEFT, align_v: hmUI.align.CENTER_V, text: "Histórico",
       });
-      y += 26;
+      y += 24;
       steps.forEach((s, i) => {
-        const h = Math.min(120, measureHeight(s.text, 14, W - 2 * PAD - 46));
-        add(hmUI.widget.TEXT, {
-          x: PAD, y, w: 44, h: 20, color: i === 0 ? 0xffffff : 0x777777, text_size: 13,
-          align_h: hmUI.align.LEFT, align_v: hmUI.align.TOP, text: hhmm(s.ts),
+        const h = Math.min(120, measureHeight(s.text, 14, IW - 16));
+        const first = i === 0;
+        if (i < steps.length - 1) {
+          add(hmUI.widget.FILL_RECT, { x: PAD + 2, y: y + 6, w: 2, h: h + 26, color: 0x2c2c2e });
+        }
+        add(hmUI.widget.FILL_RECT, {
+          x: PAD, y: y + 4, w: 6, h: 6, radius: 3, color: first ? tint : 0x48484a,
         });
         add(hmUI.widget.TEXT, {
-          x: PAD + 46, y, w: W - 2 * PAD - 46, h, color: i === 0 ? 0xffffff : 0x999999, text_size: 14,
+          x: PAD + 16, y: y - 2, w: IW - 16, h: 18, color: 0x777777, text_size: 12,
+          align_h: hmUI.align.LEFT, align_v: hmUI.align.CENTER_V, text: hhmm(s.ts),
+        });
+        add(hmUI.widget.TEXT, {
+          x: PAD + 16, y: y + 16, w: IW - 16, h, color: first ? 0xffffff : 0x999999, text_size: 14,
           align_h: hmUI.align.LEFT, align_v: hmUI.align.TOP, text_style: hmUI.text_style.WRAP, text: s.text,
         });
-        y += h + 8;
+        y += h + 26;
       });
     }
 

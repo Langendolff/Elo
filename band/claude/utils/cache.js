@@ -44,15 +44,33 @@ export function saveCache(name, value) {
 }
 
 /**
+ * Changes the saved answer `name` right away (an item the user just removed),
+ * so the next opening does not show it. The signature is dropped: the phone
+ * then sends the whole answer again.
+ */
+export function editCache(name, edit) {
+  const saved = loadCache(name);
+  if (!saved || saved.data === undefined) return;
+  try {
+    saveCache(name, { sig: "", tag: saved.tag, at: saved.at, data: edit(saved.data) });
+  } catch (e) {
+    // left as it was
+  }
+}
+
+/**
  * State of one polled request. With a `name`, the last answer is kept on the
  * band between openings (memo.last is it, or null). Without one, it only
  * lives while the page is open. `tag` tells apart what one file holds (the
  * conversation or order it is about): a saved answer with another tag is not used.
+ * `maxAgeMs`: an answer saved longer ago than this is not shown (lists whose
+ * items go away on the phone, where an old copy would show things already gone).
  */
-export function openMemo(name, tag) {
+export function openMemo(name, tag, maxAgeMs) {
   let saved = name ? loadCache(name) : null;
   tag = tag || "";
   if (saved && (saved.tag || "") !== tag) saved = null;
+  if (saved && maxAgeMs && !(Date.now() - (saved.at || 0) < maxAgeMs)) saved = null;
   return {
     name: name || "",
     tag,
@@ -81,7 +99,7 @@ export function poll(page, messageBuilder, method, params, memo) {
         if (r && r.error) return reject(new Error(r.error));
         memo.sig = data.sig || "";
         memo.last = r;
-        if (memo.name && memo.sig) saveCache(memo.name, { sig: memo.sig, tag: memo.tag, data: r });
+        if (memo.name && memo.sig) saveCache(memo.name, { sig: memo.sig, tag: memo.tag, at: Date.now(), data: r });
         resolve(r);
       },
       (e) => {
